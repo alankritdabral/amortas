@@ -300,7 +300,9 @@ export function EligibilityForm() {
         // calculator-lead already get theirs from their own API routes —
         // this flow writes its credit_reports doc straight from the client,
         // so it has no other server step to piggyback this on).
-        Promise.all([Promise.resolve(getAttribution()), getGaIds(GA_ID)])
+        // The enquiry itself (name + verified mobile) is saved server-side first, so it
+        // survives a bureau failure. Bounded wait: a slow save never blocks the report.
+        const saveLead = Promise.all([Promise.resolve(getAttribution()), getGaIds(GA_ID)])
           .then(async ([attribution, ga]) => {
             setJourneyStage("lead");
             if (ga.clientId) setClarityTag("ga_client_id", ga.clientId);
@@ -308,6 +310,8 @@ export function EligibilityForm() {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
+                name: `${formData.firstName} ${formData.lastName}`.trim(),
+                mobile: formData.mobile,
                 attribution,
                 ga,
                 consent: {
@@ -319,8 +323,10 @@ export function EligibilityForm() {
             });
             const data = await res.json().catch(() => ({}));
             if (data.leadAnalyticsRef) setClarityTag("lead_ref", data.leadAnalyticsRef);
+            if (!data.leadSaved) console.warn("[lead-event] lead was not saved");
           })
           .catch((e) => console.warn("[lead-event] failed", e));
+        await Promise.race([saveLead, new Promise((r) => setTimeout(r, 8000))]);
         setShowOtpModal(false);
         proceedToFetchReport();
       } else {
