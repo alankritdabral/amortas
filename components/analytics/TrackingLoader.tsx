@@ -3,12 +3,11 @@
 import { useEffect } from "react";
 import { getConsent, onConsentChange, type ConsentState } from "@/lib/consent";
 import { GTM_ID } from "@/lib/analytics/gtmId";
-
-const META_PIXEL_ID = "1194449116344351";
+import { META_PIXEL_ID } from "@/lib/meta/pixelId";
 
 declare global {
   interface Window {
-    fbq?: ((...args: unknown[]) => void) & { callMethod?: unknown; queue?: unknown[]; loaded?: boolean };
+    fbq?: ((...args: unknown[]) => void) & { callMethod?: unknown; queue?: unknown[]; loaded?: boolean; version?: string; push?: unknown };
     _fbq?: unknown;
     dataLayer?: unknown[];
     __gtmLoaded?: boolean;

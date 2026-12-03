@@ -12,6 +12,7 @@ import { getAttribution } from "@/lib/analytics/attribution";
 import { getGaIds } from "@/lib/analytics/ids";
 import { GA_ID } from "@/lib/analytics/gaId";
 import { setClarityTag } from "@/lib/analytics/clarityTags";
+import { metaAllowed, metaBrowserIds, newEventId, trackMeta } from "@/lib/meta/client";
 import { REQUIREMENTS, requirementForPath, needFromSearch } from "@/lib/helpDefaults";
 
 const LOAN_AMOUNT_MIN = 50000;
@@ -179,6 +180,9 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
         getGaIds(GA_ID),
       ]);
 
+      const metaConsent = metaAllowed();
+      const metaEventId = newEventId();
+
       const response = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -195,6 +199,12 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
           },
           attribution,
           ga,
+          meta: {
+            consent: metaConsent,
+            eventId: metaEventId,
+            sourceUrl: window.location.href.split("#")[0],
+            ...metaBrowserIds(attribution),
+          },
         }),
       });
 
@@ -224,6 +234,8 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
         consentContact: false,
       });
       track({ name: "generate_lead", params: { lead_source: "contact", currency: "INR" } });
+      // Same eventId as the server's Conversions API event, so Meta counts this lead once.
+      trackMeta("Lead", {}, metaEventId);
       setJourneyStage("lead");
       if (ga.clientId) setClarityTag("ga_client_id", ga.clientId);
       if (result.leadRef) setClarityTag("lead_ref", result.leadRef);
