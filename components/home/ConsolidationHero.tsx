@@ -65,10 +65,15 @@ export function ConsolidationHero() {
         <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,500px)] lg:gap-12">
           {/* ── Left: the promise ── */}
           <div className="min-w-0 pt-3">
-            <p className="inline-flex min-h-9 items-center gap-2.5 rounded-2xl bg-[#FFE4CC] px-[18px] py-1.5 text-[13.5px] leading-tight font-[500] text-[#C94400] sm:rounded-full sm:text-[15.5px]">
+            <Link
+              href="/debt-consolidation"
+              data-analytics-cta="hero_badge_debt_consolidation"
+              data-analytics-location="hero"
+              className="inline-flex min-h-9 items-center gap-2.5 rounded-2xl bg-[#FFE4CC] px-[18px] py-1.5 text-[13.5px] leading-tight font-[500] text-[#C94400] transition-colors hover:bg-[#FFD9B3] sm:rounded-full sm:text-[15.5px]"
+            >
               <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#FD6C01]" />
               Debt Consolidation for Salaried Professionals
-            </p>
+            </Link>
 
             <h1 className="mt-[22px] font-[family-name:var(--font-display)] text-[42px] font-[800] leading-[1.02] text-[#252525] sm:text-[64px] lg:text-[64px] xl:text-[84px] xl:leading-[0.98] min-[1520px]:text-[96px]">
               <span className="block">One line</span>

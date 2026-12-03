@@ -146,7 +146,13 @@ export const pageContent: Record<PageKey, PageContent> = {
       { icon: "trending", title: "Clearer finances", text: "See everything you owe in one place." },
       { icon: "scale", title: "Honest advice", text: "If consolidating won't help, we'll tell you." },
     ],
-    faqs: [{ q: "What debts can be combined?", a: "Personal loans, credit-card dues, app loans and similar unsecured debt can usually be reviewed together." }, ...commonFaq],
+    faqs: [
+      { q: "What debts can be combined?", a: "Personal loans, credit-card dues, app loans and similar unsecured debt can usually be reviewed together." },
+      { q: "Will my EMI go up or down after consolidating?", a: "It depends on the new rate and tenure. A lower rate usually lowers the combined EMI; a longer tenure can lower the EMI further but raise total interest, so compare both before deciding." },
+      { q: "How long does debt consolidation take?", a: "Once your documents and existing loan details are ready, an assessment is typically quick; the new loan's disbursal and closing your old accounts can take a few more days depending on each lender." },
+      { q: "Do I need to close all my existing loans at once?", a: "No. You can choose to consolidate only the high-interest debts and keep a low-rate loan running separately if that works out cheaper overall." },
+      ...commonFaq,
+    ],
   },
   overdraft: {
     heading: "Why an overdraft.",

@@ -101,6 +101,11 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
             <Link href="/personal-loan-emi-calculator" className="font-semibold underline underline-offset-4 hover:text-[#C94400]">
               Try the EMI calculator
             </Link>
+            {a.relatedProduct && (
+              <Link href={a.relatedProduct.href} className="font-semibold underline underline-offset-4 hover:text-[#C94400]">
+                {a.relatedProduct.label}
+              </Link>
+            )}
           </div>
         </article>
       </div>

@@ -15,6 +15,8 @@ export type Article = {
   publishedAt: string;
   updatedAt: string;
   sections: { heading: string; paragraphs: string[] }[];
+  /** Optional CTA to a topically-related product page, shown after the article body. */
+  relatedProduct?: { href: string; label: string };
 };
 
 // All six articles were added in one commit (git log content/articles.ts),
@@ -82,6 +84,7 @@ export const articles: Article[] = [
         ],
       },
     ],
+    relatedProduct: { href: "/debt-consolidation", label: "Juggling several EMIs? See debt consolidation" },
   },
   {
     slug: "debt-consolidation-explained-for-salaried-borrowers",
@@ -136,6 +139,7 @@ export const articles: Article[] = [
         ],
       },
     ],
+    relatedProduct: { href: "/debt-consolidation", label: "Compare debt consolidation options" },
   },
   {
     slug: "credit-card-interest-vs-personal-loan-interest",
@@ -182,6 +186,7 @@ export const articles: Article[] = [
         ],
       },
     ],
+    relatedProduct: { href: "/debt-consolidation", label: "Carrying card debt plus other EMIs? See debt consolidation" },
   },
   {
     slug: "personal-loan-balance-transfer-when-it-makes-sense",
@@ -327,6 +332,7 @@ export const articles: Article[] = [
         ],
       },
     ],
+    relatedProduct: { href: "/debt-consolidation", label: "Juggling an overdraft and other loans? See debt consolidation" },
   },
   {
     slug: "cibil-score-ranges-and-how-to-improve",
@@ -493,6 +499,7 @@ export const articles: Article[] = [
         ],
       },
     ],
+    relatedProduct: { href: "/debt-consolidation", label: "Closing several loans to open one? See debt consolidation" },
   },
   {
     slug: "how-to-spot-loan-scams-in-india",
@@ -579,6 +586,7 @@ export const articles: Article[] = [
         ],
       },
     ],
+    relatedProduct: { href: "/debt-consolidation", label: "See if consolidating would lower your ratio" },
   },
   {
     slug: "how-to-get-out-of-debt-in-2027",
@@ -631,6 +639,7 @@ export const articles: Article[] = [
         ],
       },
     ],
+    relatedProduct: { href: "/debt-consolidation", label: "Ready to consolidate? Compare your options" },
   },
   {
     slug: "debt-consolidation-vs-debt-settlement",
@@ -671,6 +680,7 @@ export const articles: Article[] = [
         ],
       },
     ],
+    relatedProduct: { href: "/debt-consolidation", label: "See how debt consolidation works" },
   },
   {
     slug: "how-to-read-your-credit-report",
