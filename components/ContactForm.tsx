@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useId } from "react";
 import { usePathname } from "next/navigation";
-import { Loader2, ArrowRight, CheckCircle2, AlertCircle, ChevronDown, Lock, Check, CheckCheck } from "lucide-react";
+import { Loader2, ArrowRight, CheckCircle2, AlertCircle, ChevronDown, Lock, Check, CheckCheck, Briefcase, LineChart } from "lucide-react";
 import Link from "next/link";
 import { LogoMark } from "@/components/Logo";
 import { WhatsAppChatLink } from "@/components/WhatsAppChatLink";
@@ -13,6 +13,20 @@ import { getGaIds } from "@/lib/analytics/ids";
 import { GA_ID } from "@/lib/analytics/gaId";
 import { setClarityTag } from "@/lib/analytics/clarityTags";
 import { REQUIREMENTS, requirementForPath, needFromSearch } from "@/lib/helpDefaults";
+
+const LOAN_AMOUNT_MIN = 50000;
+const LOAN_AMOUNT_MAX = 2500000;
+
+/** "₹25,00,000+" at the slider's top end, otherwise the exact value, Indian-grouped. */
+function formatLoanAmount(n: number): string {
+  if (n >= LOAN_AMOUNT_MAX) return `₹${LOAN_AMOUNT_MAX.toLocaleString("en-IN")}+`;
+  return `₹${n.toLocaleString("en-IN")}`;
+}
+
+const EMPLOYMENT_OPTIONS = [
+  { value: "Salaried", label: "Salaried", Icon: Briefcase },
+  { value: "Self-Employed", label: "Self-Emp.", Icon: LineChart },
+] as const;
 
 type Props = {
   /** "home" and "page" are the full-size layouts; "card" is the compact white card used in heroes and mid-page bands. */
@@ -35,9 +49,18 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
     requirement: `${uid}-requirement`,
     netSalary: `${uid}-netSalary`,
     ongoingEmi: `${uid}-ongoingEmi`,
+    loanAmount: `${uid}-loanAmount`,
+    employmentType: `${uid}-employmentType`,
   };
   const pathname = usePathname();
   const baseRequirement = defaultRequirement ?? requirementForPath(pathname);
+  // These pages already tell us the product, so asking "what can we help you
+  // with?" again is redundant — the value is still sent, just not shown. They
+  // also get the loan-amount and employment fields, since those two journeys
+  // are where that detail changes which lender fits.
+  const LOCKED_REQUIREMENTS = ["Personal Loan", "Consolidate Multiple Loans"];
+  const showLoanDetails = LOCKED_REQUIREMENTS.includes(baseRequirement);
+  const [requirementHidden, setRequirementHidden] = useState(showLoanDetails);
   const inputCls = card
     ? "w-full bg-[#FFF9F4] border border-[#EADFD5] focus:border-[#252525] rounded-lg px-3.5 h-11 text-[#252525] text-[15px] outline-none transition-colors placeholder:text-[#626262]/60"
     : page
@@ -53,6 +76,8 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
     requirement: baseRequirement,
     netSalary: "",
     ongoingEmi: "",
+    loanAmount: showLoanDetails ? String(500000) : "",
+    employmentType: "",
     consentContact: false,
   });
   // A link such as /personal-loan?need=balance-transfer overrides the page default. Read after mount so the page stays static.
@@ -63,6 +88,7 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
       if (!need) return;
       needRef.current = need;
       if (!isListed(need)) setTyping(true);
+      setRequirementHidden(false);
       setFormData((prev) => (prev.requirement === baseRequirement ? { ...prev, requirement: need } : prev));
     });
     return () => cancelAnimationFrame(id);
@@ -99,7 +125,14 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
     e.preventDefault();
     track({ name: "lead_form_submit", params: { form_id: "contact" } });
 
-    if (!formData.name || !formData.phone || !formData.requirement || !formData.netSalary || !formData.ongoingEmi) {
+    if (
+      !formData.name ||
+      !formData.phone ||
+      !formData.requirement ||
+      !formData.netSalary ||
+      !formData.ongoingEmi ||
+      (showLoanDetails && (!formData.loanAmount || !formData.employmentType))
+    ) {
       setErrorMessage("Please fill all required fields.");
       setStatus("error");
       track({ name: "lead_form_error", params: { form_id: "contact", error_code: "name_missing" } });
@@ -179,12 +212,15 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
       } catch {}
       const resetNeed = needRef.current || baseRequirement;
       setTyping(Boolean(resetNeed) && !isListed(resetNeed));
+      setRequirementHidden(showLoanDetails && !needRef.current);
       setFormData({
         name: "",
         phone: "",
         requirement: resetNeed,
         netSalary: "",
         ongoingEmi: "",
+        loanAmount: showLoanDetails ? String(500000) : "",
+        employmentType: "",
         consentContact: false,
       });
       track({ name: "generate_lead", params: { lead_source: "contact", currency: "INR" } });
@@ -247,14 +283,20 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
       );
     }
 
+    // On these pages every field is required anyway (no optional "What can we help
+    // you with?"), so the subtitle says so once instead of a "*" on every label.
+    const asterisk = showLoanDetails ? null : <span className="text-red-500">*</span>;
+    const headerTitle = showLoanDetails ? "Your details" : card ? "Get a free callback" : "Leave your details";
+    const headerSubtitle = showLoanDetails ? "All fields are required." : "We'll call you back, usually within 24 hours.";
+
     return (
       <div className={card ? "bg-white p-5 sm:p-7 flex flex-col scroll-mt-24 rounded-2xl border border-[#F0E3D8] shadow-[0_28px_60px_-30px_rgba(120,60,20,0.4)]" : page ? "bg-white p-6 sm:p-10 flex flex-col scroll-mt-24 rounded-lg" : "bg-white p-6 sm:p-10 relative z-20 flex flex-col scroll-mt-24 rounded-2xl card-elevated"} id={location === "contact_form" ? "contact-form-card" : undefined}>
         <div className={card ? "mb-5 shrink-0" : "mb-6 md:mb-8 shrink-0"}>
           <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4 mb-2">
-            <h2 className={card ? "text-2xl font-bold tracking-[-0.02em] text-[#252525]" : page ? "text-[32px] leading-[1.1] font-semibold tracking-[-0.03em] text-[#252525]" : "text-[32px] font-bold tracking-[-0.02em] text-[#252525]"}>{card ? "Get a free callback" : "Leave your details"}</h2>
+            <h2 className={card ? "text-2xl font-bold tracking-[-0.02em] text-[#252525]" : page ? "text-[32px] leading-[1.1] font-semibold tracking-[-0.03em] text-[#252525]" : "text-[32px] font-bold tracking-[-0.02em] text-[#252525]"}>{headerTitle}</h2>
 
           </div>
-          <p className={card ? "text-[#626262] text-sm mt-1" : page ? "text-[#626262] text-base mt-1" : "text-[#626262] text-sm -mt-1 sm:mt-0"}>We&apos;ll call you back, usually within 24 hours.</p>
+          <p className={card ? "text-[#626262] text-sm mt-1" : page ? "text-[#626262] text-base mt-1" : "text-[#626262] text-sm -mt-1 sm:mt-0"}>{headerSubtitle}</p>
         </div>
 
         {status === "error" && (
@@ -268,7 +310,7 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
           <div className={card ? "grid grid-cols-1 sm:grid-cols-2 gap-3.5" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
             <div className="space-y-1.5">
               <label htmlFor={ids.name} className={labelCls}>
-                Full Name <span className="text-red-500">*</span>
+                Full Name {asterisk}
               </label>
               <input
                 type="text"
@@ -284,27 +326,37 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
             </div>
             <div className="space-y-1.5">
               <label htmlFor={ids.phone} className={labelCls}>
-                Mobile Number <span className="text-red-500">*</span>
+                Mobile Number {asterisk}
               </label>
-              <input
-                type="tel"
-                id={ids.phone}
-                name="phone"
-                autoComplete="tel-national"
-                inputMode="numeric"
-                maxLength={14}
-                value={formData.phone}
-                onChange={handleChange}
-                placeholder="e.g. 9876543210"
-                className={inputCls}
-                required
-              />
+              <div className="relative">
+                {showLoanDetails && (
+                  <span className="absolute inset-y-0 left-0 flex items-center gap-1.5 pl-3.5 pr-2.5 text-[#252525] text-[15px] pointer-events-none">
+                    <span aria-hidden="true">🇮🇳</span>
+                    <span className="font-medium">+91</span>
+                    <span className="w-px h-4 bg-[#EADFD5]" />
+                  </span>
+                )}
+                <input
+                  type="tel"
+                  id={ids.phone}
+                  name="phone"
+                  autoComplete="tel-national"
+                  inputMode="numeric"
+                  maxLength={14}
+                  value={formData.phone}
+                  onChange={handleChange}
+                  placeholder={showLoanDetails ? "98765 43210" : "e.g. 9876543210"}
+                  className={showLoanDetails ? `${inputCls} pl-[84px]` : inputCls}
+                  required
+                />
+              </div>
             </div>
           </div>
 
+          {!requirementHidden && (
           <div className="space-y-1.5">
             <label htmlFor={ids.requirement} className={labelCls}>
-              What can we help you with? <span className="text-red-500">*</span>
+              What can we help you with? {asterisk}
             </label>
             {typing ? (
               <>
@@ -361,10 +413,69 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
               </div>
             )}
           </div>
+          )}
+          {showLoanDetails && (
+          <div className={card ? "grid grid-cols-1 sm:grid-cols-2 gap-3.5" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
+            <div className="space-y-1.5">
+              <div className="flex items-baseline justify-between">
+                <label htmlFor={ids.loanAmount} className={labelCls}>
+                  Loan Amount
+                </label>
+                <span className="text-[#FD6C01] font-bold text-sm">{formatLoanAmount(Number(formData.loanAmount) || LOAN_AMOUNT_MIN)}</span>
+              </div>
+              <input
+                type="range"
+                id={ids.loanAmount}
+                name="loanAmount"
+                min={LOAN_AMOUNT_MIN}
+                max={LOAN_AMOUNT_MAX}
+                step={10000}
+                value={formData.loanAmount || LOAN_AMOUNT_MIN}
+                onChange={handleChange}
+                className={`w-full h-1.5 rounded-full accent-[#FD6C01] cursor-pointer ${card ? "mt-4" : "mt-[22px]"}`}
+              />
+              <div className="flex justify-between text-xs text-[#626262]">
+                <span>₹50K</span>
+                <span>₹25L+</span>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className={labelCls}>
+                Employment Type
+              </label>
+              <div className="flex gap-2.5">
+                {EMPLOYMENT_OPTIONS.map(({ value, label, Icon }, i) => (
+                  <label
+                    key={value}
+                    htmlFor={i === 0 ? ids.employmentType : undefined}
+                    className={`flex-1 flex items-center justify-center gap-2 cursor-pointer rounded-lg border px-3 ${card ? "h-11 text-[15px]" : page ? "h-[52px] text-base" : "py-3 text-sm"} font-medium transition-colors ${
+                      formData.employmentType === value
+                        ? "bg-[#FFF3E8] text-[#FD6C01] border-[#FD6C01]"
+                        : "bg-[#FFF9F4] text-[#626262] border-[#EADFD5] hover:border-[#252525]/30"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      id={i === 0 ? ids.employmentType : undefined}
+                      name="employmentType"
+                      value={value}
+                      checked={formData.employmentType === value}
+                      onChange={handleChange}
+                      className="sr-only"
+                      required
+                    />
+                    <Icon className="w-4 h-4 shrink-0" strokeWidth={2.25} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </div>
+          </div>
+          )}
           <div className={card ? "grid grid-cols-1 sm:grid-cols-2 gap-3.5" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
             <div className="space-y-1.5">
               <label htmlFor={ids.netSalary} className={labelCls}>
-                Net Monthly Salary (₹) <span className="text-red-500">*</span>
+                Net Monthly Salary (₹) {asterisk}
               </label>
               <input
                 type="number"
@@ -383,7 +494,7 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
             </div>
             <div className="space-y-1.5">
               <label htmlFor={ids.ongoingEmi} className={labelCls}>
-                Ongoing EMI (₹) <span className="text-red-500">*</span>
+                Ongoing EMI (₹) {asterisk}
               </label>
               <input
                 type="number"
@@ -417,7 +528,7 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
               </div>
               <span className={card ? "text-xs leading-relaxed text-[#626262] group-hover:text-[#252525] transition-colors" : "text-sm text-[#626262] group-hover:text-[#252525] transition-colors"}>
                 I agree that Amortas may contact me by call, SMS, WhatsApp or email about this enquiry. This form does not share your details with lenders. See our{" "}
-                <Link href="/privacy-policy" className="underline">Privacy Policy</Link>. <span className="text-red-500">*</span>
+                <Link href="/privacy-policy" className="underline">Privacy Policy</Link>. {asterisk}
               </span>
             </label>
 
