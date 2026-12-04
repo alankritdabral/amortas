@@ -1,5 +1,6 @@
 import { saveWebsiteLead } from "@/lib/websiteLeads";
 import { readLeadToken } from "@/lib/leadToken";
+import { markCachedQualificationCompleted } from "@/lib/leadQualificationCache";
 import { NextResponse, after } from "next/server";
 import { sanitizeAttribution } from "@/lib/analytics/sanitizeAttribution";
 import { writeLeadAnalytics } from "@/lib/analytics/leadAnalytics";
@@ -85,6 +86,9 @@ export async function POST(request: Request) {
         { status: 500 }
       );
     }
+
+    // So a repeat visit with this number shows the thank-you screen again instead of a second step 2.
+    markCachedQualificationCompleted(lead.phone);
 
     // A PII-free copy, safe to export to BigQuery and join against GA4 events on ga_client_id.
     const leadRef = await writeLeadAnalytics({

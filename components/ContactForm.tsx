@@ -87,6 +87,17 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
   const [leadToken, setLeadToken] = useState<string | null>(null);
   const [junkInfo, setJunkInfo] = useState<{ message: string; whatsappText: string } | null>(null);
 
+  // Cosmetic only (no real route behind these paths, no new history entry): lets ad/analytics
+  // platforms key "thank you" rules off the URL. `pathname` (from next/navigation, unaffected by
+  // this) is always the real page to restore to.
+  const setVisibleStep = (step: "step2" | "submitted" | null) => {
+    try {
+      const url = new URL(window.location.href);
+      url.pathname = step ? `/${step}` : pathname || "/";
+      window.history.replaceState(window.history.state, "", url.toString());
+    } catch {}
+  };
+
   // Approximates the plan's "50% visible" lead_form_view with a mount-time
   // fire: both pages that render this form put it close to the viewport
   // (the homepage's #lead-form section, or above the fold on /contact), and
@@ -143,7 +154,7 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
           phone: phoneDigits,
           employmentType: formData.employmentType,
           city,
-          pagePath: window.location.pathname,
+          pagePath: pathname,
           formLocation: location,
           attempt,
           attribution,
@@ -163,9 +174,15 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
       setAttempt(1);
       setStatus("idle");
 
-      if (result.qualified) {
+      if (result.qualified && result.alreadySubmitted) {
+        // Already a real lead from an earlier visit: no new CRIF pull, no second step 2, and no
+        // generate_lead/Meta Lead fire — this isn't a new conversion, just the same visitor back.
+        setPhase("success");
+        setVisibleStep("submitted");
+      } else if (result.qualified) {
         setLeadToken(result.token);
         setPhase("form2");
+        setVisibleStep("step2");
       } else {
         setJunkInfo({ message: result.message, whatsappText: result.whatsappText });
         setPhase("junk");
@@ -234,7 +251,7 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
           netSalary: Math.round(salary),
           ongoingEmi: Math.round(emi),
           city,
-          pagePath: window.location.pathname,
+          pagePath: pathname,
           formLocation: location,
           consent: {
             contact: formData.consentContact,
@@ -260,17 +277,14 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
           // than leaving the visitor stuck on a step 2 that can never save.
           setPhase("form1");
           setLeadToken(null);
+          setVisibleStep(null);
         }
         throw new Error(result.error || "Failed to submit form.");
       }
 
       setStatus("idle");
       setPhase("success");
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.set("status", "submitted");
-        window.history.replaceState(window.history.state, "", url.toString());
-      } catch {}
+      setVisibleStep("submitted");
       const resetNeed = needRef.current || baseRequirement;
       setTyping(Boolean(resetNeed) && !isListed(resetNeed));
       setFormData({ firstName: "", lastName: "", phone: "", employmentType: "", requirement: resetNeed, netSalary: "", ongoingEmi: "", consentContact: false });
@@ -335,11 +349,7 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
           <button
             onClick={() => {
               setPhase("form1");
-              try {
-                const url = new URL(window.location.href);
-                url.searchParams.delete("status");
-                window.history.replaceState(window.history.state, "", url.toString());
-              } catch {}
+              setVisibleStep(null);
             }}
             className="mt-6 text-sm text-emerald-700 hover:text-emerald-900 underline font-medium transition-colors"
           >

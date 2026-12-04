@@ -2,6 +2,7 @@ import { saveWebsiteLead } from "@/lib/websiteLeads";
 import { pullCrifAndQualify } from "@/lib/crifLead";
 import { createLeadToken } from "@/lib/leadToken";
 import { junkReasonText, junkWhatsAppText } from "@/lib/junkCopy";
+import { getCachedQualification, setCachedQualification } from "@/lib/leadQualificationCache";
 import { NextResponse } from "next/server";
 import { sanitizeAttribution } from "@/lib/analytics/sanitizeAttribution";
 
@@ -27,6 +28,36 @@ export async function POST(request: Request) {
     const first = String(firstName).trim();
     const last = String(lastName).trim();
     const name = `${first} ${last}`.trim();
+
+    // A repeat visit with the same number and employment answer: reuse the last verdict instead
+    // of billing CRIF again. A changed employment answer always falls through to a fresh pull.
+    const cached = getCachedQualification(phoneDigits, employmentType);
+    if (cached) {
+      if (cached.outcome === "qualified") {
+        if (cached.completed) {
+          // Already a real lead in the system — show the thank-you screen again, not step 2.
+          return NextResponse.json({ success: true, qualified: true, alreadySubmitted: true });
+        }
+        const token = createLeadToken({
+          firstName: first,
+          lastName: last,
+          phone: phoneDigits,
+          employmentType,
+          bureau: "crif_v1",
+          cibilScore: cached.cibilScore!,
+          totalOutstanding: cached.totalOutstanding!,
+          overdueAmount: cached.overdueAmount!,
+        });
+        return NextResponse.json({ success: true, qualified: true, token });
+      }
+      return NextResponse.json({
+        success: true,
+        qualified: false,
+        reason: cached.reason,
+        message: cached.reason ? junkReasonText(cached.reason) : undefined,
+        whatsappText: junkWhatsAppText(first, cached.reason ?? "PROVIDER_ERROR"),
+      });
+    }
 
     // Auto-CRIF lead gating: name + mobile only. A provider failure (not a clean "no report")
     // gets one free retry — the client shows a warning and lets the visitor fix a typo or just
@@ -59,6 +90,7 @@ export async function POST(request: Request) {
     };
 
     if (qualified) {
+      setCachedQualification(phoneDigits, { outcome: "qualified", cibilScore, totalOutstanding, overdueAmount, employmentType, completed: false });
       const token = createLeadToken({
         firstName: first,
         lastName: last,
@@ -71,6 +103,8 @@ export async function POST(request: Request) {
       });
       return NextResponse.json({ success: true, qualified: true, token });
     }
+
+    setCachedQualification(phoneDigits, { outcome: "junk", reason, cibilScore, totalOutstanding, overdueAmount, employmentType, completed: false });
 
     // Not eligible for automatic apply: save the Junk lead now (so staff can still see it), and
     // tell the visitor why, right here, with a WhatsApp fallback — never a redirect.
