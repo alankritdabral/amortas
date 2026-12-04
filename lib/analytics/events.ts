@@ -29,6 +29,8 @@ export type FormErrorCode =
   | "mobile_invalid"
   | "salary_below_min"
   | "emi_too_high"
+  | "bureau_unverified"
+  | "not_qualified"
   | "network"
   | "server";
 export type DownloadFormat = "bureau_pdf" | "cibil_pdf" | "png_basic" | "png_loans" | "png_eligibility";

@@ -1,31 +1,35 @@
 import { saveWebsiteLead } from "@/lib/websiteLeads";
+import { readLeadToken } from "@/lib/leadToken";
 import { NextResponse, after } from "next/server";
 import { sanitizeAttribution } from "@/lib/analytics/sanitizeAttribution";
 import { writeLeadAnalytics } from "@/lib/analytics/leadAnalytics";
 import { sendMetaLead } from "@/lib/meta/capi";
 
+// Step 2 of the contact form: only reached after step 1's CRIF gate said "qualified". Takes the
+// remaining details (requirement, salary, EMI, consent) and the signed token from step 1, and
+// does the actual save — trusting the token's score/outstanding/overdue figures instead of
+// re-pulling (and re-billing) CRIF.
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { name, phone, requirement, consent, netSalary, ongoingEmi, attribution, ga, city, pagePath, formLocation, loanAmount, employmentType, meta } = body;
+    const { token, requirement, netSalary, ongoingEmi, consent, attribution, ga, city, pagePath, formLocation, meta } = body;
     const clip = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : undefined);
 
-    if (!name || !phone || !requirement || !netSalary || !ongoingEmi) {
+    const lead = readLeadToken(token);
+    if (!lead) {
       return NextResponse.json(
-        { error: "Required fields are missing." },
+        { error: "Your session has expired. Please start again from the top of the form.", expired: true },
         { status: 400 }
       );
     }
 
-    const phoneDigits = String(phone).replace(/[\s-]/g, "").replace(/^(\+91|0)/, "");
-    if (!/^[6-9]\d{9}$/.test(phoneDigits)) {
-      return NextResponse.json({ error: "Please enter a valid 10-digit Indian mobile number." }, { status: 400 });
+    // ongoingEmi may legitimately be 0 ("0 if none"), which is falsy — check for absence, not truthiness.
+    if (!requirement || netSalary === undefined || netSalary === null || netSalary === "" || ongoingEmi === undefined || ongoingEmi === null || ongoingEmi === "") {
+      return NextResponse.json({ error: "Required fields are missing." }, { status: 400 });
     }
 
     // "Being contacted about this enquiry" consent is mandatory — without it
-    // we have no lawful basis to call the person back. Sharing the lead with
-    // partner lenders is a separate, optional choice (RBI Digital Lending
-    // Directions 2025, para 12(iv): explicit consent per third party).
+    // we have no lawful basis to call the person back.
     if (!consent?.contact) {
       return NextResponse.json(
         { error: "Please agree to being contacted about your enquiry." },
@@ -43,26 +47,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Ongoing EMI cannot be greater than 80% of net salary." }, { status: 400 });
     }
 
-    // Save to the backend (RDS). The staff dashboard reads it from there: admins assign each
-    // customer to one employee, and employees only see customers assigned to them. There is no
-    // email fallback, so a failed save must fail the request — otherwise the customer would see
-    // "success" for a lead nobody can ever see.
+    const name = `${lead.firstName} ${lead.lastName}`.trim();
     const safeAttribution = sanitizeAttribution(attribution);
+
     let leadId: string;
     try {
       leadId = await saveWebsiteLead({
         name,
-        phone: phoneDigits,
+        phone: lead.phone,
         requirement: String(requirement).trim().slice(0, 100),
-        city: clip(city, 80),
-        extra: {
-          pagePath: clip(pagePath, 200),
-          formLocation: clip(formLocation, 20),
-          loanAmount: clip(loanAmount, 40),
-          employmentType: clip(employmentType, 20),
-        },
         netSalary: Math.round(salary),
         ongoingEmi: Math.round(emi),
+        city: clip(city, 80),
+        extra: {
+          employmentType: lead.employmentType,
+          pagePath: clip(pagePath, 200),
+          formLocation: clip(formLocation, 20),
+        },
         consent: {
           contact: true,
           shareWithLenders: !!consent.shareWithLenders,
@@ -71,6 +72,11 @@ export async function POST(request: Request) {
         },
         attribution: safeAttribution,
         source: "Amortas Contact Form",
+        qualification: "qualified",
+        cibilScore: lead.cibilScore,
+        totalOutstanding: lead.totalOutstanding,
+        overdueAmount: lead.overdueAmount,
+        bureau: lead.bureau,
       });
     } catch (dbError) {
       console.error("Backend lead save error:", dbError);
@@ -80,8 +86,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // A PII-free copy, safe to export to BigQuery and join against GA4
-    // events on ga_client_id (plans/01-…/Phase 5 and 7).
+    // A PII-free copy, safe to export to BigQuery and join against GA4 events on ga_client_id.
     const leadRef = await writeLeadAnalytics({
       leadSource: "contact",
       attribution: safeAttribution,
@@ -89,8 +94,8 @@ export async function POST(request: Request) {
       consent: { contact: true, shareWithLenders: !!consent.shareWithLenders, noticeVersion: consent.noticeVersion },
     });
 
-    // Meta Conversions API: only when the visitor accepted ad measurement (client says so), and
-    // after the response so it adds no latency. Fire-and-forget; a failure never affects the lead.
+    // Meta Conversions API: this is always a qualified lead by the time step 2 saves (step 1
+    // already gated it), so send it whenever the visitor accepted ad measurement.
     if (meta?.consent === true && typeof meta.eventId === "string" && meta.eventId.length <= 64) {
       const h = request.headers;
       const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || undefined;
@@ -98,8 +103,8 @@ export async function POST(request: Request) {
       after(() =>
         sendMetaLead({
           eventId: meta.eventId,
-          phone: phoneDigits,
-          name: String(name),
+          phone: lead.phone,
+          name,
           fbp: str(meta.fbp),
           fbc: str(meta.fbc),
           ip,
@@ -109,16 +114,9 @@ export async function POST(request: Request) {
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      leadId,
-      leadRef,
-    });
+    return NextResponse.json({ success: true, leadId, leadRef, qualified: true });
   } catch (error) {
-    console.error("Contact API error:", error);
-    return NextResponse.json(
-      { error: "Something went wrong." },
-      { status: 500 }
-    );
+    console.error("Contact step2 API error:", error);
+    return NextResponse.json({ error: "Something went wrong." }, { status: 500 });
   }
 }

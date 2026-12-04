@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useId } from "react";
 import { usePathname } from "next/navigation";
-import { Loader2, ArrowRight, CheckCircle2, AlertCircle, ChevronDown, Lock, Check, CheckCheck, Briefcase, LineChart } from "lucide-react";
+import { Loader2, ArrowRight, CheckCircle2, AlertCircle, ChevronDown, Lock, Check, CheckCheck, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { LogoMark } from "@/components/Logo";
 import { WhatsAppChatLink } from "@/components/WhatsAppChatLink";
@@ -15,20 +15,6 @@ import { setClarityTag } from "@/lib/analytics/clarityTags";
 import { metaAllowed, metaBrowserIds, newEventId, trackMeta } from "@/lib/meta/client";
 import { REQUIREMENTS, requirementForPath, needFromSearch } from "@/lib/helpDefaults";
 
-const LOAN_AMOUNT_MIN = 50000;
-const LOAN_AMOUNT_MAX = 2500000;
-
-/** "₹25,00,000+" at the slider's top end, otherwise the exact value, Indian-grouped. */
-function formatLoanAmount(n: number): string {
-  if (n >= LOAN_AMOUNT_MAX) return `₹${LOAN_AMOUNT_MAX.toLocaleString("en-IN")}+`;
-  return `₹${n.toLocaleString("en-IN")}`;
-}
-
-const EMPLOYMENT_OPTIONS = [
-  { value: "Salaried", label: "Salaried", Icon: Briefcase },
-  { value: "Self-Employed", label: "Self-Emp.", Icon: LineChart },
-] as const;
-
 type Props = {
   /** "home" and "page" are the full-size layouts; "card" is the compact white card used in heroes and mid-page bands. */
   variant?: "home" | "page" | "card";
@@ -40,45 +26,41 @@ type Props = {
   city?: string;
 };
 
+type EmploymentType = "" | "SALARIED" | "SELF_EMPLOYED";
+type Phase = "form1" | "junk" | "form2" | "success";
+
 export function ContactForm({ variant = "home", location = "contact_form", defaultRequirement, city }: Props) {
   const page = variant === "page";
   const card = variant === "card";
   const uid = useId();
   const ids = {
-    name: `${uid}-name`,
+    firstName: `${uid}-firstName`,
+    lastName: `${uid}-lastName`,
     phone: `${uid}-phone`,
     requirement: `${uid}-requirement`,
     netSalary: `${uid}-netSalary`,
     ongoingEmi: `${uid}-ongoingEmi`,
-    loanAmount: `${uid}-loanAmount`,
-    employmentType: `${uid}-employmentType`,
   };
   const pathname = usePathname();
   const baseRequirement = defaultRequirement ?? requirementForPath(pathname);
-  // These pages already tell us the product, so asking "what can we help you
-  // with?" again is redundant — the value is still sent, just not shown. They
-  // also get the loan-amount and employment fields, since those two journeys
-  // are where that detail changes which lender fits.
-  const LOCKED_REQUIREMENTS = ["Personal Loan", "Consolidate Multiple Loans"];
-  const showLoanDetails = LOCKED_REQUIREMENTS.includes(baseRequirement);
-  const [requirementHidden, setRequirementHidden] = useState(showLoanDetails);
+  const isListed = (v: string) => (REQUIREMENTS as readonly string[]).includes(v);
+  // A value that is not one of the options (from a link) is shown as a text box the visitor can edit.
+  const [typing, setTyping] = useState(Boolean(baseRequirement) && !isListed(baseRequirement));
   const inputCls = card
     ? "w-full bg-[#FFF9F4] border border-[#EADFD5] focus:border-[#252525] rounded-lg px-3.5 h-11 text-[#252525] text-[15px] outline-none transition-colors placeholder:text-[#626262]/60"
     : page
     ? "w-full bg-[#FFF9F4] border-2 border-transparent focus:border-[#252525] rounded-md px-4 h-[52px] text-[#252525] text-base outline-none transition-colors placeholder:text-[#626262]/60"
     : "w-full bg-slate-50 border border-slate-50 focus:border-slate-200 rounded-xl px-4 py-3 text-[#252525] text-sm focus:ring-4 focus:ring-blue-50 outline-none transition-all placeholder:text-[#626262]/50";
   const labelCls = card ? "text-sm font-semibold text-[#252525]" : page ? "text-base font-semibold text-[#252525]" : "text-sm font-bold text-[#252525]";
-  const isListed = (v: string) => (REQUIREMENTS as readonly string[]).includes(v);
-  // A value that is not one of the options (from a link) is shown as a text box the visitor can edit.
-  const [typing, setTyping] = useState(Boolean(baseRequirement) && !isListed(baseRequirement));
+
   const [formData, setFormData] = useState({
-    name: "",
+    firstName: "",
+    lastName: "",
     phone: "",
+    employmentType: "" as EmploymentType,
     requirement: baseRequirement,
     netSalary: "",
     ongoingEmi: "",
-    loanAmount: showLoanDetails ? String(500000) : "",
-    employmentType: "",
     consentContact: false,
   });
   // A link such as /personal-loan?need=balance-transfer overrides the page default. Read after mount so the page stays static.
@@ -89,15 +71,21 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
       if (!need) return;
       needRef.current = need;
       if (!isListed(need)) setTyping(true);
-      setRequirementHidden(false);
       setFormData((prev) => (prev.requirement === baseRequirement ? { ...prev, requirement: need } : prev));
     });
     return () => cancelAnimationFrame(id);
   }, [baseRequirement]);
 
-  const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
+  const [phase, setPhase] = useState<Phase>("form1");
+  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState("");
   const hasStartedRef = useRef(false);
+  // Bumped to 2 after a CRIF provider failure, so the retry (edited or not) is the last try
+  // before the lead is routed to Junk instead of asking the visitor again.
+  const [attempt, setAttempt] = useState(1);
+  // Signed proof of step 1's CRIF result, carried to step 2 so we don't re-pull (and re-bill) CRIF.
+  const [leadToken, setLeadToken] = useState<string | null>(null);
+  const [junkInfo, setJunkInfo] = useState<{ message: string; whatsappText: string } | null>(null);
 
   // Approximates the plan's "50% visible" lead_form_view with a mount-time
   // fire: both pages that render this form put it close to the viewport
@@ -122,18 +110,11 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmitStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
     track({ name: "lead_form_submit", params: { form_id: "contact" } });
 
-    if (
-      !formData.name ||
-      !formData.phone ||
-      !formData.requirement ||
-      !formData.netSalary ||
-      !formData.ongoingEmi ||
-      (showLoanDetails && (!formData.loanAmount || !formData.employmentType))
-    ) {
+    if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.phone || !formData.employmentType) {
       setErrorMessage("Please fill all required fields.");
       setStatus("error");
       track({ name: "lead_form_error", params: { form_id: "contact", error_code: "name_missing" } });
@@ -145,6 +126,67 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
       setErrorMessage("Please enter a valid 10-digit Indian mobile number.");
       setStatus("error");
       track({ name: "lead_form_error", params: { form_id: "contact", error_code: "mobile_invalid" } });
+      return;
+    }
+
+    setStatus("loading");
+    setErrorMessage("");
+
+    try {
+      const attribution = getAttribution();
+      const response = await fetch("/api/contact/step1", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: formData.firstName.trim(),
+          lastName: formData.lastName.trim(),
+          phone: phoneDigits,
+          employmentType: formData.employmentType,
+          city,
+          pagePath: window.location.pathname,
+          formLocation: location,
+          attempt,
+          attribution,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        if (response.status === 422 && result.retryable) {
+          setAttempt(2);
+          track({ name: "lead_form_error", params: { form_id: "contact", error_code: "bureau_unverified" } });
+        }
+        throw new Error(result.error || "Failed to submit form.");
+      }
+
+      setAttempt(1);
+      setStatus("idle");
+
+      if (result.qualified) {
+        setLeadToken(result.token);
+        setPhase("form2");
+      } else {
+        setJunkInfo({ message: result.message, whatsappText: result.whatsappText });
+        setPhase("junk");
+        track({ name: "lead_form_error", params: { form_id: "contact", error_code: "not_qualified" } });
+      }
+    } catch (error: any) {
+      console.error("Form submission error:", error);
+      setErrorMessage(error.message || "An unexpected error occurred. Please try again.");
+      track({ name: "lead_form_error", params: { form_id: "contact", error_code: "server" } });
+      setStatus("error");
+    }
+  };
+
+  const handleSubmitStep2 = async (e: React.FormEvent) => {
+    e.preventDefault();
+    track({ name: "lead_form_submit", params: { form_id: "contact" } });
+
+    if (!formData.requirement || !formData.netSalary || !formData.ongoingEmi) {
+      setErrorMessage("Please fill all required fields.");
+      setStatus("error");
+      track({ name: "lead_form_error", params: { form_id: "contact", error_code: "name_missing" } });
       return;
     }
 
@@ -183,18 +225,20 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
       const metaConsent = metaAllowed();
       const metaEventId = newEventId();
 
-      const response = await fetch("/api/contact", {
+      const response = await fetch("/api/contact/step2", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...formData,
-          phone: phoneDigits,
+          token: leadToken,
+          requirement: formData.requirement,
+          netSalary: Math.round(salary),
+          ongoingEmi: Math.round(emi),
           city,
           pagePath: window.location.pathname,
           formLocation: location,
           consent: {
             contact: formData.consentContact,
-            shareWithLenders: false, // the consent text no longer mentions lenders
+            shareWithLenders: false,
             noticeVersion: NOTICE_VERSION,
           },
           attribution,
@@ -211,10 +255,17 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
       const result = await response.json();
 
       if (!response.ok) {
+        if (result.expired) {
+          // Step 1's token died (30 minutes is generous, but it happens): start over rather
+          // than leaving the visitor stuck on a step 2 that can never save.
+          setPhase("form1");
+          setLeadToken(null);
+        }
         throw new Error(result.error || "Failed to submit form.");
       }
 
-      setStatus("success");
+      setStatus("idle");
+      setPhase("success");
       try {
         const url = new URL(window.location.href);
         url.searchParams.set("status", "submitted");
@@ -222,17 +273,8 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
       } catch {}
       const resetNeed = needRef.current || baseRequirement;
       setTyping(Boolean(resetNeed) && !isListed(resetNeed));
-      setRequirementHidden(showLoanDetails && !needRef.current);
-      setFormData({
-        name: "",
-        phone: "",
-        requirement: resetNeed,
-        netSalary: "",
-        ongoingEmi: "",
-        loanAmount: showLoanDetails ? String(500000) : "",
-        employmentType: "",
-        consentContact: false,
-      });
+      setFormData({ firstName: "", lastName: "", phone: "", employmentType: "", requirement: resetNeed, netSalary: "", ongoingEmi: "", consentContact: false });
+      setLeadToken(null);
       track({ name: "generate_lead", params: { lead_source: "contact", currency: "INR" } });
       // Same eventId as the server's Conversions API event, so Meta counts this lead once.
       trackMeta("Lead", {}, metaEventId);
@@ -247,8 +289,20 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
     }
   };
 
+  const resetAll = () => {
+    setPhase("form1");
+    setStatus("idle");
+    setErrorMessage("");
+    setLeadToken(null);
+    setJunkInfo(null);
+    setAttempt(1);
+    const resetNeed = needRef.current || baseRequirement;
+    setTyping(Boolean(resetNeed) && !isListed(resetNeed));
+    setFormData({ firstName: "", lastName: "", phone: "", employmentType: "", requirement: resetNeed, netSalary: "", ongoingEmi: "", consentContact: false });
+  };
+
   const renderRightColumn = () => {
-    if (status === "success") {
+    if (phase === "success") {
       return (
         <div className={page ? "bg-white rounded-lg p-8 sm:p-10 text-center h-full flex flex-col justify-center" : "bg-emerald-50 border border-emerald-200 rounded-[24px] p-8 text-center shadow-sm h-full flex flex-col justify-center"} data-clarity-mask="true">
           <div className="flex justify-center mb-4">
@@ -260,7 +314,7 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
             <br />
             Our team will contact you shortly.
           </p>
-          
+
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <WhatsAppChatLink
               data-analytics-location="contact_form_success"
@@ -277,10 +331,10 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
               Check Eligibility
             </Link>
           </div>
-          
+
           <button
             onClick={() => {
-              setStatus("idle");
+              setPhase("form1");
               try {
                 const url = new URL(window.location.href);
                 url.searchParams.delete("status");
@@ -295,18 +349,54 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
       );
     }
 
-    // On these pages every field is required anyway (no optional "What can we help
-    // you with?"), so the subtitle says so once instead of a "*" on every label.
-    const asterisk = showLoanDetails ? null : <span className="text-red-500">*</span>;
-    const headerTitle = showLoanDetails ? "Your details" : card ? "Get a free callback" : "Leave your details";
-    const headerSubtitle = showLoanDetails ? "All fields are required." : "We'll call you back, usually within 24 hours.";
+    if (phase === "junk" && junkInfo) {
+      return (
+        <div className={page ? "bg-white rounded-lg p-8 sm:p-10 text-center h-full flex flex-col justify-center" : "bg-white border border-[#EADFD5] rounded-[24px] p-8 text-center shadow-sm h-full flex flex-col justify-center"} data-clarity-mask="true">
+          <div className="flex justify-center mb-4">
+            <CheckCircle2 className="w-12 h-12 text-emerald-500" />
+          </div>
+          <h3 className="text-2xl font-bold text-[#252525] mb-2">Thanks for reaching out</h3>
+          <p className="text-[#626262] mb-2">
+            We couldn&apos;t auto-approve your application right now &mdash; {junkInfo.message}.
+          </p>
+          <p className="text-[#626262] mb-8">
+            This doesn&apos;t mean no: one of our credit experts can still look into it manually. Chat with us on WhatsApp and we&apos;ll take it from there.
+          </p>
+
+          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <a
+              href={`/whatsapp-chat?text=${encodeURIComponent(junkInfo.whatsappText)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-analytics-location="contact_form_junk"
+              className="flex-1 px-6 py-3 bg-[#25D366] text-white hover:bg-emerald-600 rounded font-bold transition-all shadow-md shadow-green-600/20 hover:-translate-y-0.5 text-sm sm:text-base flex items-center justify-center gap-2"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Chat on WhatsApp
+            </a>
+          </div>
+
+          <button
+            onClick={resetAll}
+            className="mt-6 text-sm text-[#626262] hover:text-[#252525] underline font-medium transition-colors"
+          >
+            Start over
+          </button>
+        </div>
+      );
+    }
+
+    const onStep1 = phase === "form1";
+    const headerTitle = card ? "Get a free callback" : "Leave your details";
+    const headerSubtitle = onStep1
+      ? "Just your name and number to check if you qualify for an instant callback."
+      : "Almost done — a few more details so we can help you better.";
 
     return (
       <div className={card ? "bg-white p-5 sm:p-7 flex flex-col scroll-mt-24 rounded-2xl border border-[#F0E3D8] shadow-[0_28px_60px_-30px_rgba(120,60,20,0.4)]" : page ? "bg-white p-6 sm:p-10 flex flex-col scroll-mt-24 rounded-lg" : "bg-white p-6 sm:p-10 relative z-20 flex flex-col scroll-mt-24 rounded-2xl card-elevated"} id={location === "contact_form" ? "contact-form-card" : undefined}>
         <div className={card ? "mb-5 shrink-0" : "mb-6 md:mb-8 shrink-0"}>
           <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4 mb-2">
             <h2 className={card ? "text-2xl font-bold tracking-[-0.02em] text-[#252525]" : page ? "text-[32px] leading-[1.1] font-semibold tracking-[-0.03em] text-[#252525]" : "text-[32px] font-bold tracking-[-0.02em] text-[#252525]"}>{headerTitle}</h2>
-
           </div>
           <p className={card ? "text-[#626262] text-sm mt-1" : page ? "text-[#626262] text-base mt-1" : "text-[#626262] text-sm -mt-1 sm:mt-0"}>{headerSubtitle}</p>
         </div>
@@ -318,36 +408,53 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className={card ? "space-y-3.5 flex flex-col flex-1" : "space-y-4 flex flex-col flex-1"}>
-          <div className={card ? "grid grid-cols-1 sm:grid-cols-2 gap-3.5" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
-            <div className="space-y-1.5">
-              <label htmlFor={ids.name} className={labelCls}>
-                Full Name {asterisk}
-              </label>
-              <input
-                type="text"
-                id={ids.name}
-                name="name"
-                autoComplete="name"
-                value={formData.name}
-                onChange={handleChange}
-                placeholder="e.g. Rahul Sharma"
-                className={inputCls}
-                required
-              />
+        {onStep1 ? (
+          <form onSubmit={handleSubmitStep1} className={card ? "space-y-3.5 flex flex-col flex-1" : "space-y-4 flex flex-col flex-1"}>
+            <div className={card ? "grid grid-cols-1 sm:grid-cols-2 gap-3.5" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
+              <div className="space-y-1.5">
+                <label htmlFor={ids.firstName} className={labelCls}>
+                  First Name
+                </label>
+                <input
+                  type="text"
+                  id={ids.firstName}
+                  name="firstName"
+                  autoComplete="given-name"
+                  value={formData.firstName}
+                  onChange={handleChange}
+                  placeholder="e.g. Rahul"
+                  className={inputCls}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor={ids.lastName} className={labelCls}>
+                  Last Name
+                </label>
+                <input
+                  type="text"
+                  id={ids.lastName}
+                  name="lastName"
+                  autoComplete="family-name"
+                  value={formData.lastName}
+                  onChange={handleChange}
+                  placeholder="e.g. Sharma"
+                  className={inputCls}
+                  required
+                />
+              </div>
             </div>
+
             <div className="space-y-1.5">
               <label htmlFor={ids.phone} className={labelCls}>
-                Mobile Number {asterisk}
+                Mobile Number
               </label>
               <div className="relative">
-                {showLoanDetails && (
-                  <span className="absolute inset-y-0 left-0 flex items-center gap-1.5 pl-3.5 pr-2.5 text-[#252525] text-[15px] pointer-events-none">
-                    <span aria-hidden="true">🇮🇳</span>
-                    <span className="font-medium">+91</span>
-                    <span className="w-px h-4 bg-[#EADFD5]" />
-                  </span>
-                )}
+                <span className="absolute inset-y-0 left-0 flex items-center gap-1.5 pl-3.5 pr-2.5 text-[#252525] text-[15px] pointer-events-none">
+                  <span aria-hidden="true">🇮🇳</span>
+                  <span className="font-medium">+91</span>
+                  <span className="w-px h-4 bg-[#EADFD5]" />
+                </span>
                 <input
                   type="tel"
                   id={ids.phone}
@@ -357,217 +464,205 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
                   maxLength={14}
                   value={formData.phone}
                   onChange={handleChange}
-                  placeholder={showLoanDetails ? "98765 43210" : "e.g. 9876543210"}
-                  className={showLoanDetails ? `${inputCls} pl-[84px]` : inputCls}
+                  placeholder="98765 43210"
+                  className={`${inputCls} pl-[84px]`}
                   required
                 />
               </div>
             </div>
-          </div>
 
-          {!requirementHidden && (
-          <div className="space-y-1.5">
-            <label htmlFor={ids.requirement} className={labelCls}>
-              What can we help you with? {asterisk}
-            </label>
-            {typing ? (
-              <>
-                <input
-                  type="text"
-                  id={ids.requirement}
-                  name="requirement"
-                  value={formData.requirement}
-                  onChange={handleChange}
-                  maxLength={60}
-                  placeholder="Tell us what you need, e.g. wedding loan"
-                  className={inputCls}
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTyping(false);
-                    setFormData((prev) => ({ ...prev, requirement: (REQUIREMENTS as readonly string[]).includes(baseRequirement) ? baseRequirement : "" }));
-                  }}
-                  className="text-xs text-[#626262] underline hover:text-[#252525]"
-                >
-                  Choose from the list instead
-                </button>
-              </>
-            ) : (
-              <div className="relative">
-                <select
-                  id={ids.requirement}
-                  name="requirement"
-                  value={formData.requirement}
-                  onChange={(e) => {
-                    if (e.target.value === "Other") {
-                      // "Other" has no meaning on its own: let the visitor say what they need.
-                      setTyping(true);
-                      setFormData((prev) => ({ ...prev, requirement: "" }));
-                      return;
-                    }
-                    handleChange(e);
-                  }}
-                  className={`${inputCls} appearance-none pr-10`}
-                  required
-                >
-                  <option value="" disabled>Select an option</option>
-                  {REQUIREMENTS.map((req) => (
-                    <option key={req} value={req}>
-                      {req}
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute inset-y-0 right-0 flex items-center px-4 pointer-events-none text-[#626262]">
-                  <ChevronDown className="w-4 h-4" />
-                </div>
-              </div>
-            )}
-          </div>
-          )}
-          {showLoanDetails && (
-          <div className={card ? "grid grid-cols-1 sm:grid-cols-2 gap-3.5" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
             <div className="space-y-1.5">
-              <div className="flex items-baseline justify-between">
-                <label htmlFor={ids.loanAmount} className={labelCls}>
-                  Loan Amount
-                </label>
-                <span className="text-[#FD6C01] font-bold text-sm">{formatLoanAmount(Number(formData.loanAmount) || LOAN_AMOUNT_MIN)}</span>
-              </div>
-              <input
-                type="range"
-                id={ids.loanAmount}
-                name="loanAmount"
-                min={LOAN_AMOUNT_MIN}
-                max={LOAN_AMOUNT_MAX}
-                step={10000}
-                value={formData.loanAmount || LOAN_AMOUNT_MIN}
-                onChange={handleChange}
-                className={`w-full h-1.5 rounded-full accent-[#FD6C01] cursor-pointer ${card ? "mt-4" : "mt-[22px]"}`}
-              />
-              <div className="flex justify-between text-xs text-[#626262]">
-                <span>₹50K</span>
-                <span>₹25L+</span>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <label className={labelCls}>
-                Employment Type
-              </label>
-              <div className="flex gap-2.5">
-                {EMPLOYMENT_OPTIONS.map(({ value, label, Icon }, i) => (
-                  <label
-                    key={value}
-                    htmlFor={i === 0 ? ids.employmentType : undefined}
-                    className={`flex-1 flex items-center justify-center gap-2 cursor-pointer rounded-lg border px-3 ${card ? "h-11 text-[15px]" : page ? "h-[52px] text-base" : "py-3 text-sm"} font-medium transition-colors ${
-                      formData.employmentType === value
-                        ? "bg-[#FFF3E8] text-[#FD6C01] border-[#FD6C01]"
-                        : "bg-[#FFF9F4] text-[#626262] border-[#EADFD5] hover:border-[#252525]/30"
+              <span className={labelCls}>Employment Type</span>
+              <div className="grid grid-cols-2 gap-3">
+                {(["SALARIED", "SELF_EMPLOYED"] as const).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setFormData((prev) => ({ ...prev, employmentType: opt }))}
+                    className={`h-11 rounded-lg border text-sm font-semibold transition-colors ${
+                      formData.employmentType === opt
+                        ? "bg-[#252525] text-white border-[#252525]"
+                        : "bg-[#FFF9F4] text-[#252525] border-[#EADFD5] hover:border-[#252525]"
                     }`}
                   >
-                    <input
-                      type="radio"
-                      id={i === 0 ? ids.employmentType : undefined}
-                      name="employmentType"
-                      value={value}
-                      checked={formData.employmentType === value}
-                      onChange={handleChange}
-                      className="sr-only"
-                      required
-                    />
-                    <Icon className="w-4 h-4 shrink-0" strokeWidth={2.25} />
-                    {label}
-                  </label>
+                    {opt === "SALARIED" ? "Salaried" : "Self-Employed"}
+                  </button>
                 ))}
               </div>
             </div>
-          </div>
-          )}
-          <div className={card ? "grid grid-cols-1 sm:grid-cols-2 gap-3.5" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
-            <div className="space-y-1.5">
-              <label htmlFor={ids.netSalary} className={labelCls}>
-                Net Monthly Salary (₹) {asterisk}
-              </label>
-              <input
-                type="number"
-                id={ids.netSalary}
-                name="netSalary"
-                inputMode="numeric"
-                min={0}
-                value={formData.netSalary}
-                onChange={handleChange}
-                aria-describedby={`${ids.netSalary}-hint`}
-                placeholder="e.g. 50000"
-                className={inputCls}
-                required
-              />
-              <p id={`${ids.netSalary}-hint`} className={card ? "text-xs text-[#626262]" : "text-sm text-[#626262]"}>{card ? "Take-home, above ₹45,000." : "Take-home pay. Must be above ₹45,000."}</p>
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor={ids.ongoingEmi} className={labelCls}>
-                Ongoing EMI (₹) {asterisk}
-              </label>
-              <input
-                type="number"
-                id={ids.ongoingEmi}
-                name="ongoingEmi"
-                inputMode="numeric"
-                min={0}
-                value={formData.ongoingEmi}
-                onChange={handleChange}
-                aria-describedby={`${ids.ongoingEmi}-hint`}
-                placeholder="e.g. 15000"
-                className={inputCls}
-                required
-              />
-              <p id={`${ids.ongoingEmi}-hint`} className={card ? "text-xs text-[#626262]" : "text-sm text-[#626262]"}>{card ? "All EMIs together. 0 if none." : "All current EMIs together. 0 if none."}</p>
-            </div>
-          </div>
 
-          <div className={card ? "mt-2 shrink-0" : "mt-4 pt-4 shrink-0"}>
-            <label className="flex items-start gap-3 py-1 rounded-xl cursor-pointer group mb-4">
-              <div className="relative flex items-center justify-center mt-0.5">
-                <input
-                  type="checkbox"
-                  name="consentContact"
-                  checked={formData.consentContact}
-                  onChange={handleChange}
-                  className="peer w-[18px] h-[18px] appearance-none border border-slate-200 rounded-[4px] checked:bg-[#252525] checked:border-[#252525] transition-colors cursor-pointer"
-                  required
-                />
-                <Check className="absolute w-3 h-3 text-white pointer-events-none opacity-0 peer-checked:opacity-100 transition-opacity" strokeWidth={3} />
+            <div className={card ? "mt-2 shrink-0" : "mt-4 pt-4 shrink-0"}>
+              <button
+                type="submit"
+                disabled={status === "loading"}
+                className={card ? "w-full bg-[#FD6C01] text-[#252525] h-12 rounded-lg font-semibold hover:bg-[#252525] hover:text-white active:scale-[0.99] transition-[background-color,color,transform] flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed text-base" : page ? "w-full bg-[#FD6C01] text-[#252525] h-14 rounded-md font-semibold hover:bg-[#252525] active:scale-[0.99] transition-[background-color,transform] flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed text-base" : "w-full bg-[#FD6C01] text-[#252525] py-[18px] rounded font-bold shadow-xl shadow-[#FD6C01]/20 hover:shadow-2xl hover:shadow-[#FD6C01]/30 hover:bg-[#FD6C01]/90 hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed disabled:transform-none text-base"}
+              >
+                {status === "loading" ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>Checking eligibility...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{attempt > 1 ? "Try Again" : "Continue"}</span>
+                    <ArrowRight className="w-4 h-4" strokeWidth={2.5} />
+                  </>
+                )}
+              </button>
+
+              <div className={card ? "pt-3 flex items-center justify-center gap-1.5 text-[#626262]" : "pt-4 flex items-start sm:items-center justify-center gap-1.5 text-[#626262]"}>
+                <Lock className={page ? "w-4 h-4 shrink-0 text-[#626262]" : "w-3.5 h-3.5 shrink-0 mt-0.5 sm:mt-0 text-slate-400"} />
+                <p className={card ? "text-xs text-[#626262]" : page ? "text-sm text-[#626262]" : "text-[11px] sm:text-xs text-slate-400"}>Your information is secure and will only be used to contact you.</p>
               </div>
-              <span className={card ? "text-xs leading-relaxed text-[#626262] group-hover:text-[#252525] transition-colors" : "text-sm text-[#626262] group-hover:text-[#252525] transition-colors"}>
-                I agree that Amortas may contact me by call, SMS, WhatsApp or email about this enquiry. This form does not share your details with lenders. See our{" "}
-                <Link href="/privacy-policy" className="underline">Privacy Policy</Link>. {asterisk}
-              </span>
-            </label>
-
-            <button
-              type="submit"
-              disabled={status === "loading"}
-              className={card ? "w-full bg-[#FD6C01] text-[#252525] h-12 rounded-lg font-semibold hover:bg-[#252525] hover:text-white active:scale-[0.99] transition-[background-color,color,transform] flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed text-base" : page ? "w-full bg-[#FD6C01] text-[#252525] h-14 rounded-md font-semibold hover:bg-[#252525] active:scale-[0.99] transition-[background-color,transform] flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed text-base" : "w-full bg-[#FD6C01] text-[#252525] py-[18px] rounded font-bold shadow-xl shadow-[#FD6C01]/20 hover:shadow-2xl hover:shadow-[#FD6C01]/30 hover:bg-[#FD6C01]/90 hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed disabled:transform-none text-base"}
-            >
-              {status === "loading" ? (
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmitStep2} className={card ? "space-y-3.5 flex flex-col flex-1" : "space-y-4 flex flex-col flex-1"}>
+            <div className="space-y-1.5">
+              <label htmlFor={ids.requirement} className={labelCls}>
+                What can we help you with?
+              </label>
+              {typing ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  <span>Submitting...</span>
+                  <input
+                    type="text"
+                    id={ids.requirement}
+                    name="requirement"
+                    value={formData.requirement}
+                    onChange={handleChange}
+                    maxLength={60}
+                    placeholder="Tell us what you need, e.g. wedding loan"
+                    className={inputCls}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTyping(false);
+                      setFormData((prev) => ({ ...prev, requirement: (REQUIREMENTS as readonly string[]).includes(baseRequirement) ? baseRequirement : "" }));
+                    }}
+                    className="text-xs text-[#626262] underline hover:text-[#252525]"
+                  >
+                    Choose from the list instead
+                  </button>
                 </>
               ) : (
-                <>
-                  <span>Submit Enquiry</span>
-                  <ArrowRight className="w-4 h-4" strokeWidth={2.5} />
-                </>
+                <div className="relative">
+                  <select
+                    id={ids.requirement}
+                    name="requirement"
+                    value={formData.requirement}
+                    onChange={(e) => {
+                      if (e.target.value === "Other") {
+                        // "Other" has no meaning on its own: let the visitor say what they need.
+                        setTyping(true);
+                        setFormData((prev) => ({ ...prev, requirement: "" }));
+                        return;
+                      }
+                      handleChange(e);
+                    }}
+                    className={`${inputCls} appearance-none pr-10`}
+                    required
+                  >
+                    <option value="" disabled>Select an option</option>
+                    {REQUIREMENTS.map((req) => (
+                      <option key={req} value={req}>
+                        {req}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="absolute inset-y-0 right-0 flex items-center px-4 pointer-events-none text-[#626262]">
+                    <ChevronDown className="w-4 h-4" />
+                  </div>
+                </div>
               )}
-            </button>
-            
-            <div className={card ? "pt-3 flex items-center justify-center gap-1.5 text-[#626262]" : "pt-4 flex items-start sm:items-center justify-center gap-1.5 text-[#626262]"}>
-              <Lock className={page ? "w-4 h-4 shrink-0 text-[#626262]" : "w-3.5 h-3.5 shrink-0 mt-0.5 sm:mt-0 text-slate-400"} />
-              <p className={card ? "text-xs text-[#626262]" : page ? "text-sm text-[#626262]" : "text-[11px] sm:text-xs text-slate-400"}>Your information is secure and will only be used to contact you.</p>
             </div>
-          </div>
-        </form>
+
+            <div className={card ? "grid grid-cols-1 sm:grid-cols-2 gap-3.5" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
+              <div className="space-y-1.5">
+                <label htmlFor={ids.netSalary} className={labelCls}>
+                  Net Monthly Salary (₹)
+                </label>
+                <input
+                  type="number"
+                  id={ids.netSalary}
+                  name="netSalary"
+                  inputMode="numeric"
+                  min={0}
+                  value={formData.netSalary}
+                  onChange={handleChange}
+                  aria-describedby={`${ids.netSalary}-hint`}
+                  placeholder="e.g. 50000"
+                  className={inputCls}
+                  required
+                />
+                <p id={`${ids.netSalary}-hint`} className={card ? "text-xs text-[#626262]" : "text-sm text-[#626262]"}>{card ? "Take-home, above ₹45,000." : "Take-home pay. Must be above ₹45,000."}</p>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor={ids.ongoingEmi} className={labelCls}>
+                  Ongoing EMI (₹)
+                </label>
+                <input
+                  type="number"
+                  id={ids.ongoingEmi}
+                  name="ongoingEmi"
+                  inputMode="numeric"
+                  min={0}
+                  value={formData.ongoingEmi}
+                  onChange={handleChange}
+                  aria-describedby={`${ids.ongoingEmi}-hint`}
+                  placeholder="e.g. 15000"
+                  className={inputCls}
+                  required
+                />
+                <p id={`${ids.ongoingEmi}-hint`} className={card ? "text-xs text-[#626262]" : "text-sm text-[#626262]"}>{card ? "All EMIs together. 0 if none." : "All current EMIs together. 0 if none."}</p>
+              </div>
+            </div>
+
+            <div className={card ? "mt-2 shrink-0" : "mt-4 pt-4 shrink-0"}>
+              <label className="flex items-start gap-3 py-1 rounded-xl cursor-pointer group mb-4">
+                <div className="relative flex items-center justify-center mt-0.5">
+                  <input
+                    type="checkbox"
+                    name="consentContact"
+                    checked={formData.consentContact}
+                    onChange={handleChange}
+                    className="peer w-[18px] h-[18px] appearance-none border border-slate-200 rounded-[4px] checked:bg-[#252525] checked:border-[#252525] transition-colors cursor-pointer"
+                    required
+                  />
+                  <Check className="absolute w-3 h-3 text-white pointer-events-none opacity-0 peer-checked:opacity-100 transition-opacity" strokeWidth={3} />
+                </div>
+                <span className={card ? "text-xs leading-relaxed text-[#626262] group-hover:text-[#252525] transition-colors" : "text-sm text-[#626262] group-hover:text-[#252525] transition-colors"}>
+                  I agree that Amortas may contact me by call, SMS, WhatsApp or email about this enquiry. This form does not share your details with lenders. See our{" "}
+                  <Link href="/privacy-policy" className="underline">Privacy Policy</Link>.
+                </span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={status === "loading"}
+                className={card ? "w-full bg-[#FD6C01] text-[#252525] h-12 rounded-lg font-semibold hover:bg-[#252525] hover:text-white active:scale-[0.99] transition-[background-color,color,transform] flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed text-base" : page ? "w-full bg-[#FD6C01] text-[#252525] h-14 rounded-md font-semibold hover:bg-[#252525] active:scale-[0.99] transition-[background-color,transform] flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed text-base" : "w-full bg-[#FD6C01] text-[#252525] py-[18px] rounded font-bold shadow-xl shadow-[#FD6C01]/20 hover:shadow-2xl hover:shadow-[#FD6C01]/30 hover:bg-[#FD6C01]/90 hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed disabled:transform-none text-base"}
+              >
+                {status === "loading" ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>Submitting...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Submit Enquiry</span>
+                    <ArrowRight className="w-4 h-4" strokeWidth={2.5} />
+                  </>
+                )}
+              </button>
+
+              <div className={card ? "pt-3 flex items-center justify-center gap-1.5 text-[#626262]" : "pt-4 flex items-start sm:items-center justify-center gap-1.5 text-[#626262]"}>
+                <Lock className={page ? "w-4 h-4 shrink-0 text-[#626262]" : "w-3.5 h-3.5 shrink-0 mt-0.5 sm:mt-0 text-slate-400"} />
+                <p className={card ? "text-xs text-[#626262]" : page ? "text-sm text-[#626262]" : "text-[11px] sm:text-xs text-slate-400"}>Your information is secure and will only be used to contact you.</p>
+              </div>
+            </div>
+          </form>
+        )}
       </div>
     );
   };

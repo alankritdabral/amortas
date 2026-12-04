@@ -16,6 +16,13 @@ export async function saveWebsiteLead(lead: {
   consent?: unknown;
   attribution?: unknown;
   extra?: unknown;
+  /** Auto-CRIF lead gating (contact form): the pulled report's score/balances and the verdict. */
+  qualification?: "qualified" | "junk";
+  qualificationReason?: string;
+  cibilScore?: number;
+  totalOutstanding?: number;
+  overdueAmount?: number;
+  bureau?: string;
 }): Promise<string> {
   const saved = await backendRequest<{ id: string }>("POST", "", {
     basePath: "/internal/website-leads",
