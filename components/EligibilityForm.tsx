@@ -7,6 +7,7 @@ import { ArrowRight, Check, CheckCircle2, Plus, Trash2, User, Phone, Mail, MapPi
 import dynamic from "next/dynamic";
 import { searchEmployers, EmployerResult } from "@/lib/employerLookup";
 import { parseBureauData } from "@/lib/bureauParsers";
+import { classifyQualification } from "@/lib/crifLead";
 import { NOTICE_VERSION } from "@/lib/consent";
 import { track, setJourneyStage } from "@/lib/analytics/track";
 import { bandDuration } from "@/lib/analytics/events";
@@ -323,7 +324,6 @@ export function EligibilityForm() {
             });
             const data = await res.json().catch(() => ({}));
             if (data.leadAnalyticsRef) setClarityTag("lead_ref", data.leadAnalyticsRef);
-            if (!data.leadSaved) console.warn("[lead-event] lead was not saved");
           })
           .catch((e) => console.warn("[lead-event] failed", e));
         await Promise.race([saveLead, new Promise((r) => setTimeout(r, 8000))]);
@@ -573,6 +573,26 @@ export function EligibilityForm() {
           params: { bureau: bureauForTracking, report_outcome: "failed", duration_band: bandDuration(bureauDurationMs) },
         });
 
+        // Every bureau we tried failed outright (no report to classify at all): same safety net
+        // the contact form uses for a CRIF provider error, so the enquiry itself is never lost.
+        // Checks for an existing lead on this phone first, so a retry never saves it twice.
+        fetch("/api/credit-report/junk", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: `${formData.firstName} ${formData.lastName}`.trim(),
+            mobile: formData.mobile,
+            reason: "PROVIDER_ERROR",
+            consent: {
+              bureauFetch: formData.consent,
+              contact: formData.consentContact,
+              shareWithLenders: formData.consentShareWithLenders,
+              noticeVersion: NOTICE_VERSION,
+            },
+            attribution: getAttribution(),
+          }),
+        }).catch((e) => console.warn("[credit-report/junk] provider-error save failed", e));
+
         await logSystemEvent({
           level: "error",
           event: fallbackData ? "ALL_BUREAUS_FAILED" : "BUREAU_REQUEST_FAILED",
@@ -614,8 +634,9 @@ export function EligibilityForm() {
 
           let extractedScore = data.data?.credit_score;
           let extractedEmail = "";
+          let parsed: ReturnType<typeof parseBureauData> | undefined;
           try {
-            const parsed = parseBureauData(usedBureau, data.data);
+            parsed = parseBureauData(usedBureau, data.data);
             if (!extractedScore && parsed?.personalInfo?.score) {
               extractedScore = parsed.personalInfo.score;
             }
@@ -627,31 +648,63 @@ export function EligibilityForm() {
           }
 
           const fullName = `${formData.firstName} ${formData.lastName}`.trim();
-          const saveRes = await fetch("/api/credit-report/save", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: fullName,
-              mobile: formData.mobile,
-              pan: formData.pan ? safePan : "",
-              gender: formData.gender,
-              dob: formData.dob || undefined,
-              bureau: usedBureau,
-              credit_score: extractedScore || null,
-              email: extractedEmail || null,
-              pdf_link: data.data?.web_token_url || data.data?.credit_report_link || null,
-              raw_api_data: data.data, // The full response, to rebuild the report view later
-              consent: {
-                bureauFetch: formData.consent,
-                contact: formData.consentContact,
-                shareWithLenders: formData.consentShareWithLenders,
-                noticeVersion: NOTICE_VERSION,
-              },
-              attribution: getAttribution(),
-              ...(fallbackData && { fallbackData }),
-            }),
-          });
-          if (!saveRes.ok) console.error("Report was not saved (HTTP " + saveRes.status + ")");
+          const consent = {
+            bureauFetch: formData.consent,
+            contact: formData.consentContact,
+            shareWithLenders: formData.consentShareWithLenders,
+            noticeVersion: NOTICE_VERSION,
+          };
+          const attribution = getAttribution();
+
+          // Everyone sees their own report either way; only a qualifying report becomes a
+          // staff-visible lead (same four CRIF-gate rules the contact form uses). Everyone else
+          // is recorded as a Junk lead instead, same as the contact form.
+          const hasReport = Boolean(parsed?.accountSummary || parsed?.personalInfo?.score);
+          const score = Number(extractedScore) || 0;
+          const totalOutstanding = parsed?.accountSummary?.currentBalance ?? 0;
+          const overdueAmount = parsed?.accountSummary?.overdueBalance ?? 0;
+          const employmentType = formData.employmentType === "Salaried" ? "SALARIED" : "SELF_EMPLOYED";
+          const qualification = classifyQualification({ hasReport, score, totalOutstanding, overdueAmount, employmentType });
+
+          if (qualification.outcome === "qualified") {
+            const saveRes = await fetch("/api/credit-report/save", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: fullName,
+                mobile: formData.mobile,
+                pan: formData.pan ? safePan : "",
+                gender: formData.gender,
+                dob: formData.dob || undefined,
+                bureau: usedBureau,
+                credit_score: extractedScore || null,
+                email: extractedEmail || null,
+                pdf_link: data.data?.web_token_url || data.data?.credit_report_link || null,
+                raw_api_data: data.data, // The full response, to rebuild the report view later
+                consent,
+                attribution,
+                ...(fallbackData && { fallbackData }),
+              }),
+            });
+            if (!saveRes.ok) console.error("Report was not saved (HTTP " + saveRes.status + ")");
+          } else {
+            const junkRes = await fetch("/api/credit-report/junk", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: fullName,
+                mobile: formData.mobile,
+                reason: qualification.reason,
+                cibilScore: qualification.cibilScore,
+                totalOutstanding: qualification.totalOutstanding,
+                overdueAmount: qualification.overdueAmount,
+                bureau: usedBureau,
+                consent,
+                attribution,
+              }),
+            });
+            if (!junkRes.ok) console.error("Junk lead was not saved (HTTP " + junkRes.status + ")");
+          }
         } catch (e) {
           console.error("Error saving the report", e);
         }
@@ -716,6 +769,17 @@ export function EligibilityForm() {
               <div className="relative">
                 <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input type="tel" placeholder="Mobile Number" value={formData.mobile} onChange={e => setFormData({ ...formData, mobile: e.target.value })} className="w-full bg-white border border-icy-blue rounded-xl pl-11 pr-4 py-3.5 focus:ring-2 focus:ring-[#252525]/20 focus:border-[#252525] outline-none transition-all" />
+              </div>
+              <div className="relative">
+                <Briefcase className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <select
+                  value={formData.employmentType}
+                  onChange={e => setFormData({ ...formData, employmentType: e.target.value })}
+                  className="w-full bg-white border border-icy-blue rounded-xl pl-11 pr-4 py-3.5 focus:ring-2 focus:ring-[#252525]/20 focus:border-[#252525] outline-none text-brand-black transition-all"
+                >
+                  <option value="Salaried">Salaried</option>
+                  <option value="Self-Employed">Self-Employed</option>
+                </select>
               </div>
               {(formData.bureau === 'experian' || formData.bureau === 'v1_json') && (
                 <div className="relative">

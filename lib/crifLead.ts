@@ -10,10 +10,32 @@ export const MIN_TOTAL_OUTSTANDING = 100000;
 
 export type JunkReason = "NO_REPORT" | "LOW_SCORE" | "LOW_OUTSTANDING" | "HAS_OVERDUE" | "NOT_SALARIED" | "PROVIDER_ERROR";
 
-export type CrifQualification =
+export type RuleBasedQualification =
   | { outcome: "qualified"; cibilScore: number; totalOutstanding: number; overdueAmount: number }
-  | { outcome: "junk"; reason: JunkReason; cibilScore?: number; totalOutstanding?: number; overdueAmount?: number }
-  | { outcome: "provider_error" };
+  | { outcome: "junk"; reason: JunkReason; cibilScore?: number; totalOutstanding?: number; overdueAmount?: number };
+
+export type CrifQualification = RuleBasedQualification | { outcome: "provider_error" };
+
+/**
+ * The same qualification rules the auto-CRIF contact form uses, as a pure function over an
+ * already-parsed report — shared with EligibilityForm, which pulls its own report (any of
+ * Experian/CRIF/TransUnion, already normalized by parseBureauData) instead of calling CRIF itself.
+ */
+export function classifyQualification(opts: {
+  hasReport: boolean;
+  score: number;
+  totalOutstanding: number;
+  overdueAmount: number;
+  employmentType: "SALARIED" | "SELF_EMPLOYED";
+}): RuleBasedQualification {
+  const { hasReport, score, totalOutstanding, overdueAmount, employmentType } = opts;
+  if (!hasReport) return { outcome: "junk", reason: "NO_REPORT" };
+  if (score <= MIN_CIBIL_SCORE) return { outcome: "junk", reason: "LOW_SCORE", cibilScore: score, totalOutstanding, overdueAmount };
+  if (totalOutstanding <= MIN_TOTAL_OUTSTANDING) return { outcome: "junk", reason: "LOW_OUTSTANDING", cibilScore: score, totalOutstanding, overdueAmount };
+  if (overdueAmount > 0) return { outcome: "junk", reason: "HAS_OVERDUE", cibilScore: score, totalOutstanding, overdueAmount };
+  if (employmentType !== "SALARIED") return { outcome: "junk", reason: "NOT_SALARIED", cibilScore: score, totalOutstanding, overdueAmount };
+  return { outcome: "qualified", cibilScore: score, totalOutstanding, overdueAmount };
+}
 
 /**
  * Pulls a CRIF score report by name + mobile only (no PAN/DOB — same payload shape
@@ -79,10 +101,5 @@ export async function pullCrifAndQualify(
   const totalOutstanding = parsed.accountSummary?.currentBalance ?? 0;
   const overdueAmount = parsed.accountSummary?.overdueBalance ?? 0;
 
-  if (score <= MIN_CIBIL_SCORE) return { outcome: "junk", reason: "LOW_SCORE", cibilScore: score, totalOutstanding, overdueAmount };
-  if (totalOutstanding <= MIN_TOTAL_OUTSTANDING) return { outcome: "junk", reason: "LOW_OUTSTANDING", cibilScore: score, totalOutstanding, overdueAmount };
-  if (overdueAmount > 0) return { outcome: "junk", reason: "HAS_OVERDUE", cibilScore: score, totalOutstanding, overdueAmount };
-  if (employmentType !== "SALARIED") return { outcome: "junk", reason: "NOT_SALARIED", cibilScore: score, totalOutstanding, overdueAmount };
-
-  return { outcome: "qualified", cibilScore: score, totalOutstanding, overdueAmount };
+  return classifyQualification({ hasReport, score, totalOutstanding, overdueAmount, employmentType });
 }

@@ -1,0 +1,50 @@
+import { NextRequest, NextResponse } from "next/server";
+import { saveWebsiteLead, websiteLeadExists } from "@/lib/websiteLeads";
+import { OTP_PROOF_COOKIE, otpProofMatches } from "@/lib/otpProof";
+import { sanitizeAttribution } from "@/lib/analytics/sanitizeAttribution";
+import type { JunkReason } from "@/lib/crifLead";
+
+/**
+ * Saves a non-qualifying EligibilityForm pull as a Junk lead (same bucket the auto-CRIF contact
+ * form uses) instead of a full credit-report record — the visitor still sees their report, but
+ * nothing is assigned to staff as a normal lead. Only for a visitor who verified the OTP.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const { name, mobile, reason, cibilScore, totalOutstanding, overdueAmount, bureau, consent, attribution } = body;
+
+    if (!mobile || !reason) {
+      return NextResponse.json({ success: false, error: "mobile and reason are required" }, { status: 400 });
+    }
+    if (!otpProofMatches(req.cookies.get(OTP_PROOF_COOKIE)?.value, mobile)) {
+      return NextResponse.json({ success: false, error: "Mobile number is not verified." }, { status: 401 });
+    }
+
+    // PROVIDER_ERROR is the bureau-outage safety net (see EligibilityForm) and can fire on a
+    // retry — check first so it never creates a second row for the same customer. The ordinary
+    // rule-based reasons don't need this: they come from one classification per pull.
+    if (reason === "PROVIDER_ERROR" && (await websiteLeadExists(String(mobile)))) {
+      return NextResponse.json({ success: true, skipped: true });
+    }
+
+    const id = await saveWebsiteLead({
+      name: String(name || "").trim() || "Website Customer",
+      phone: String(mobile),
+      source: "Amortas Eligibility Checker",
+      qualification: "junk",
+      qualificationReason: String(reason) as JunkReason,
+      cibilScore: typeof cibilScore === "number" ? cibilScore : undefined,
+      totalOutstanding: typeof totalOutstanding === "number" ? totalOutstanding : undefined,
+      overdueAmount: typeof overdueAmount === "number" ? overdueAmount : undefined,
+      bureau: bureau ? String(bureau) : undefined,
+      consent: consent ? { ...consent, recordedAt: new Date().toISOString() } : undefined,
+      attribution: sanitizeAttribution(attribution),
+    });
+
+    return NextResponse.json({ success: true, id });
+  } catch (err: any) {
+    console.error("[credit-report/junk]", err?.message || err);
+    return NextResponse.json({ success: false, error: "Could not save." }, { status: 500 });
+  }
+}

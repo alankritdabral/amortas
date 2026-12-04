@@ -30,3 +30,16 @@ export async function saveWebsiteLead(lead: {
   });
   return saved.id;
 }
+
+/**
+ * Whether we already hold any enquiry (lead or credit report) for this phone number. Used before
+ * a safety-net save (e.g. the eligibility checker's bureau-outage fallback) so a retry never
+ * creates a second row for the same customer.
+ */
+export async function websiteLeadExists(phone: string): Promise<boolean> {
+  const found = await backendRequest<{ customers: unknown[] }>("GET", "", {
+    basePath: "/internal/website-leads",
+    query: { key: phone },
+  });
+  return (found.customers?.length ?? 0) > 0;
+}
