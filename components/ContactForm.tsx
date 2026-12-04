@@ -93,7 +93,8 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
   const setVisibleStep = (step: "step2" | "submitted" | null) => {
     try {
       const url = new URL(window.location.href);
-      url.pathname = step ? `/${step}` : pathname || "/";
+      const base = (pathname || "/").replace(/\/+$/, "");
+      url.pathname = step ? `${base}/${step}` : pathname || "/";
       window.history.replaceState(window.history.state, "", url.toString());
     } catch {}
   };
