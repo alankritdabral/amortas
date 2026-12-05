@@ -1,4 +1,5 @@
 import { parseBureauData } from "@/lib/bureauParsers";
+import { backendRequest } from "@/lib/backendApi";
 
 /**
  * Lead-qualification thresholds for the auto-CRIF-gated contact form. A submission only becomes
@@ -15,6 +16,38 @@ export type RuleBasedQualification =
   | { outcome: "junk"; reason: JunkReason; cibilScore?: number; totalOutstanding?: number; overdueAmount?: number };
 
 export type CrifQualification = RuleBasedQualification | { outcome: "provider_error" };
+
+/**
+ * Hands a raw bureau response to the backend so staff can open the full report for this lead in
+ * the dashboard, the same way a manually-pulled report is viewable — any gate that only reports
+ * back a score/outstanding/overdue summary (the contact form's CRIF auto-gate, the eligibility
+ * checker's junk path) would otherwise never save the full report anywhere.
+ *
+ * A distinct `source` ("website_auto_gate", not "website") so this never trips
+ * `DashboardReportsService.save`'s side effect of creating its own "Eligibility check" lead —
+ * the caller already creates (or will create) the real enquiry itself. Never throws: a failure
+ * here must not break the lead gate.
+ */
+export async function saveAutoGateReport(name: string, mobile: string, raw: unknown, creditScore: number, bureau: string = "crif_v1") {
+  try {
+    await backendRequest("POST", "", {
+      body: {
+        bureau,
+        raw,
+        name,
+        mobile,
+        pan: "",
+        creditScore,
+        branch: "customer",
+        source: "website_auto_gate",
+        fetchedByType: "customer",
+        fetchedByName: name,
+      },
+    });
+  } catch (err) {
+    console.error("[crifLead] could not save the pulled report for staff viewing", (err as Error)?.message);
+  }
+}
 
 /**
  * The same qualification rules the auto-CRIF contact form uses, as a pure function over an
@@ -97,6 +130,11 @@ export async function pullCrifAndQualify(
   const score = Number(payload?.credit_score ?? parsed.personalInfo?.score ?? 0) || 0;
   const hasReport = Boolean(parsed.accountSummary || parsed.personalInfo?.score);
   if (!hasReport) return { outcome: "junk", reason: "NO_REPORT" };
+
+  // Save the full report now, while we still have it, so staff can view it from the dashboard
+  // regardless of how the gate classifies this lead. Awaited (not fire-and-forget): a serverless
+  // function can be frozen the instant the response is sent, which would drop an un-awaited save.
+  await saveAutoGateReport(`${firstName} ${lastName}`.trim(), mobile, data, score);
 
   const totalOutstanding = parsed.accountSummary?.currentBalance ?? 0;
   const overdueAmount = parsed.accountSummary?.overdueBalance ?? 0;

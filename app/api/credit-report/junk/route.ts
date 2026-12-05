@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { saveWebsiteLead, websiteLeadExists } from "@/lib/websiteLeads";
 import { OTP_PROOF_COOKIE, otpProofMatches } from "@/lib/otpProof";
 import { sanitizeAttribution } from "@/lib/analytics/sanitizeAttribution";
-import type { JunkReason } from "@/lib/crifLead";
+import { saveAutoGateReport, type JunkReason } from "@/lib/crifLead";
 
 /**
  * Saves a non-qualifying EligibilityForm pull as a Junk lead (same bucket the auto-CRIF contact
@@ -12,7 +12,7 @@ import type { JunkReason } from "@/lib/crifLead";
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { name, mobile, reason, cibilScore, totalOutstanding, overdueAmount, bureau, consent, attribution } = body;
+    const { name, mobile, reason, cibilScore, totalOutstanding, overdueAmount, bureau, raw_api_data, consent, attribution } = body;
 
     if (!mobile || !reason) {
       return NextResponse.json({ success: false, error: "mobile and reason are required" }, { status: 400 });
@@ -41,6 +41,18 @@ export async function POST(req: NextRequest) {
       consent: consent ? { ...consent, recordedAt: new Date().toISOString() } : undefined,
       attribution: sanitizeAttribution(attribution),
     });
+
+    // Save the full report too, while we still have it, so staff can open it from the dashboard
+    // even though this pull didn't qualify as a normal lead. Awaited: see saveAutoGateReport.
+    if (raw_api_data) {
+      await saveAutoGateReport(
+        String(name || "").trim() || "Website Customer",
+        String(mobile),
+        raw_api_data,
+        typeof cibilScore === "number" ? cibilScore : 0,
+        bureau ? String(bureau) : undefined,
+      );
+    }
 
     return NextResponse.json({ success: true, id });
   } catch (err: any) {

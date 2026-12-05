@@ -699,6 +699,7 @@ export function EligibilityForm() {
                 totalOutstanding: qualification.totalOutstanding,
                 overdueAmount: qualification.overdueAmount,
                 bureau: usedBureau,
+                raw_api_data: data.data, // The full response, so staff can still open the report for this lead
                 consent,
                 attribution,
               }),
