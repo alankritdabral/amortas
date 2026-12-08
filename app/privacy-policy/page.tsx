@@ -103,8 +103,12 @@ export default function PrivacyPolicyPage() {
         </li>
       </ul>
       <p>
-        We do not knowingly collect data from anyone under 21. Our eligibility form asks you to confirm you are 21 or
-        older. If you believe a minor has submitted data, write to us and we will delete it.
+        We do not knowingly collect personal data from anyone under 18. Under the DPDP Act anyone under 18 is a child,
+        and we do not process a child&apos;s data, track them or show them targeted advertising. The apps ask for your
+        date of birth during setup and will not let you continue if you are under 18. Loan enquiries and eligibility
+        checks have a higher bar: our partner lenders require applicants to be at least 21, so the eligibility form asks
+        you to confirm that separately. If you believe someone under 18 has given us data, write to us and we will
+        delete it.
       </p>
 
       <h2>4. Why we use it, and the consent behind it</h2>
