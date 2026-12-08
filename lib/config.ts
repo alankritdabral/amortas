@@ -55,7 +55,7 @@ export const company = {
 } as const;
 
 /** Date the legal pages were last revised (shown to visitors). */
-export const LEGAL_LAST_UPDATED = "26 November 2026";
+export const LEGAL_LAST_UPDATED = "8 December 2026";
 
 export const lendingPartners = {
   enabled: true,
