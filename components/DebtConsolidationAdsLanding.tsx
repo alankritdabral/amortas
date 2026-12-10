@@ -18,6 +18,7 @@ export function DebtConsolidationAdsLanding() {
         cta="Check Eligibility"
         href="/eligibility"
         points={["Free assessment", "One due date, one payment", "Honest answer, even if it isn't worth it"]}
+        formVariant="page"
       />
       <PageIntro page="debt-consolidation" />
       <PageProof page="debt-consolidation" />

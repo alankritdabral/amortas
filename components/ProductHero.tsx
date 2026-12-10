@@ -22,23 +22,27 @@ type Props = {
   requirement?: string;
   /** City this page is for, sent with the lead. */
   city?: string;
+  /** "card" (default) is the compact white card used across most product heroes. "page" renders
+   * the larger /contact-style form, full height, matching this page's copy column. */
+  formVariant?: "card" | "page";
 };
 
-export function ProductHero({ title, body, cta, points = [], href = "#lead-form", updatedPath, spacer = true, breadcrumbs, requirement, city }: Props) {
+export function ProductHero({ title, body, cta, points = [], href = "#lead-form", updatedPath, spacer = true, breadcrumbs, requirement, city, formVariant = "card" }: Props) {
+  const page = formVariant === "page";
   return (
     <>
     {spacer && <div className="h-[84px] bg-white" aria-hidden="true" />}
     {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
     <section className="w-full bg-[#FFF3E8] text-[#252525] border-b border-[#F0E3D8]">
-      <div className="max-w-[1220px] mx-auto px-4 md:px-6 lg:px-8 py-10 md:py-14 lg:py-[72px] grid grid-cols-1 lg:grid-cols-[6fr_5fr] gap-x-16 gap-y-8 lg:gap-y-0">
+      <div className={`max-w-[1220px] mx-auto px-4 md:px-6 lg:px-8 py-10 md:py-14 lg:py-[72px] grid grid-cols-1 lg:grid-cols-[6fr_5fr] gap-x-16 gap-y-8 lg:gap-y-0 ${page ? "lg:items-stretch" : ""}`}>
         <div className="lg:self-end">
           <h1 className="hero-title text-[clamp(34px,9vw,42px)] sm:text-5xl lg:text-[52px] leading-[1.04] tracking-[-0.04em] font-semibold max-w-2xl">
             {title}
           </h1>
           <p className="hero-description mt-5 text-base sm:text-lg leading-[1.55] text-[#4A4540] max-w-xl">{body}</p>
         </div>
-        <div className="w-full lg:max-w-[520px] lg:ml-auto lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:self-center">
-          <ContactForm variant="card" location="hero" defaultRequirement={requirement} city={city} />
+        <div className={`w-full ${page ? "lg:max-w-[560px] lg:h-full" : "lg:max-w-[520px] lg:self-center"} lg:ml-auto lg:col-start-2 lg:row-start-1 lg:row-span-2`}>
+          <ContactForm variant={formVariant} location="hero" defaultRequirement={requirement} city={city} />
         </div>
         <div className="lg:self-start">
           {points.length > 0 && (
