@@ -10,6 +10,7 @@ declare global {
     fbq?: ((...args: unknown[]) => void) & { callMethod?: unknown; queue?: unknown[]; loaded?: boolean; version?: string; push?: unknown };
     _fbq?: unknown;
     dataLayer?: unknown[];
+    gtag?: (...args: unknown[]) => void;
     __gtmLoaded?: boolean;
     __pixelLoaded?: boolean;
   }
@@ -20,6 +21,11 @@ function loadGtm() {
   window.__gtmLoaded = true;
   window.dataLayer = window.dataLayer || [];
   window.dataLayer.push({ "gtm.start": new Date().getTime(), event: "gtm.js" });
+  // The container's own install snippet additionally wants a `gtag()` wrapper and a
+  // `gtag('js', ...)` timestamp event; reuses the window.gtag already defined by the
+  // Consent Mode init script in app/layout.tsx if present, so GA and GTM share one dataLayer push.
+  window.gtag = window.gtag || ((...args: unknown[]) => window.dataLayer!.push(args));
+  window.gtag("js", new Date());
   const s = document.createElement("script");
   s.async = true;
   s.src = `https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`;
