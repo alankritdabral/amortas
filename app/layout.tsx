@@ -12,6 +12,7 @@ import { ClarityLoader } from "@/components/analytics/Clarity";
 import { siteConfig } from "@/lib/config";
 import { SEO_YEAR } from "@/lib/seo";
 import { GA_ID } from "@/lib/analytics/gaId";
+import { GOOGLE_ADS_ID } from "@/lib/analytics/googleAdsId";
 import { jsonLd, organizationSchema, websiteSchema } from "@/lib/structuredData";
 import { Analytics } from "@vercel/analytics/next";
 
@@ -150,6 +151,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
             gtag('js', new Date());
             gtag('config', '${GA_ID}');
+            gtag('config', '${GOOGLE_ADS_ID}');
           `}
         </Script>
         <Script
