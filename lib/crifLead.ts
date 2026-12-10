@@ -16,7 +16,7 @@ export const MIN_MONTHLY_INCOME: Record<"SALARIED" | "SELF_EMPLOYED", number> = 
   SELF_EMPLOYED: 60000,
 };
 
-export type JunkReason = "NO_REPORT" | "LOW_SCORE" | "LOW_OUTSTANDING" | "HAS_OVERDUE" | "LOW_INCOME" | "PROVIDER_ERROR";
+export type JunkReason = "NO_REPORT" | "LOW_SCORE" | "LOW_OUTSTANDING" | "HAS_OVERDUE" | "LOW_INCOME" | "NOT_SALARIED" | "PROVIDER_ERROR";
 
 /** True when the stated monthly income clears the bar for this employment type — the gate
  *  checked before a bureau pull is ever made. */
@@ -85,7 +85,8 @@ export function classifyQualification(opts: {
 /**
  * Pulls a CRIF score report by name + mobile only (no PAN/DOB — same payload shape
  * EligibilityForm already sends for "crif_v1") and classifies the result against the bureau
- * thresholds, then against the stated employment type ("automatic apply" is salaried-only).
+ * thresholds. Callers only ever invoke this for a salaried applicant — self-employed is routed
+ * to Junk before this runs, so no bureau pull is made (or billed) for them.
  * Never throws: any provider failure (timeout, 5xx, malformed response) comes back as
  * `{ outcome: "provider_error" }` so the caller can decide whether to retry or give up.
  */

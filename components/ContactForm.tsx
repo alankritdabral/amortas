@@ -23,8 +23,10 @@ import {
   Banknote,
   CreditCard,
   ShieldCheck,
+  ArrowUpRight,
 } from "lucide-react";
 import Link from "next/link";
+import Image from "next/image";
 import { LogoMark } from "@/components/Logo";
 import { WhatsAppChatLink } from "@/components/WhatsAppChatLink";
 import { NOTICE_VERSION } from "@/lib/consent";
@@ -70,6 +72,25 @@ const STEP_SUBTITLE: Record<WizardStep, string> = {
   requirement: "Choose what you are looking for.",
   details: "So our team can get in touch with the best options.",
 };
+
+/** External DSA/partner lenders offered as alternatives on the "not auto-approved" screen, each
+ *  link carrying this site's own partner/UTM tags. */
+const PARTNER_OPTIONS = [
+  {
+    name: "Poonawalla Fincorp",
+    logo: "/img/partners/poonawalla-fincorp.png",
+    logoWidth: 235,
+    logoHeight: 57,
+    href: "https://instant-pocket-loan.poonawallafincorp.com/?redirectto=primepl&utm_DSA_Code=PDL00610&UTM_Partner_Name=DSA_PORTRO_FINANCIAL_ADVISORS_PVT_LTD&UTM_Partner_AgentCode=arhan.poonawala2@gmail.com&UTM_SM_Name=abdul.roomy@poonawallafincorp.com",
+  },
+  {
+    name: "Unity Bank",
+    logo: "/img/partners/unity-bank.png",
+    logoWidth: 266,
+    logoHeight: 57,
+    href: "https://loan.unity.bank.in/LoanPortalPG/?utm_source=Partner&utm_medium=CreditExpert&utm_campaign=CreditExpert",
+  },
+];
 
 /** Icon + helper copy for each quick-wizard requirement card, keyed by its QUICK_REQUIREMENTS value. */
 const REQUIREMENT_META: Record<string, { icon: React.ElementType; blurb: string }> = {
@@ -401,11 +422,8 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
           </div>
 
           <h3 className="text-2xl font-bold text-[#252525] mb-3">Thanks for getting in touch!</h3>
-          <p className="text-[#626262] text-sm mb-4 max-w-sm mx-auto">
-            We couldn&apos;t auto-approve your application right now &mdash; {junkInfo.message}.
-          </p>
           <p className="text-[#626262] text-sm mb-7 max-w-sm mx-auto">
-            This doesn&apos;t mean no: one of our credit experts can still look into it manually. Chat with us on WhatsApp and we&apos;ll take it from there.
+            Here are a few ways to move forward right away &mdash; chat with one of our credit experts, or go straight to a partner lender below.
           </p>
 
           <a
@@ -418,6 +436,26 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
             <MessageCircle className="w-4 h-4" />
             Chat on WhatsApp
           </a>
+
+          <div className="mt-6 pt-6 border-t border-[#EADFD5]">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#9A9A9A] mb-3">Other options available to you</p>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              {PARTNER_OPTIONS.map((opt) => (
+                <a
+                  key={opt.name}
+                  href={opt.href}
+                  target="_blank"
+                  rel="noopener noreferrer sponsored"
+                  data-analytics-location="contact_form_junk_partner"
+                  data-analytics-cta={`partner_${opt.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`}
+                  className="flex-1 px-4 py-3 bg-[#FFF9F4] border border-[#EADFD5] hover:border-[#FD6C01] hover:bg-[#FFF3E8] rounded-xl transition-colors flex items-center justify-center gap-2"
+                >
+                  <Image src={opt.logo} alt={opt.name} width={opt.logoWidth} height={opt.logoHeight} className="h-5 sm:h-6 w-auto object-contain" />
+                  <ArrowUpRight className="w-3.5 h-3.5 text-[#FD6C01] shrink-0" />
+                </a>
+              ))}
+            </div>
+          </div>
 
           <button onClick={resetAll} className="mt-5 text-sm text-[#626262] hover:text-[#252525] underline font-medium transition-colors">
             Start over

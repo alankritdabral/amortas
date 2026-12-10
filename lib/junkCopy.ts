@@ -11,6 +11,7 @@ const REASON_TEXT: Record<JunkReason, string> = {
   LOW_OUTSTANDING: "automatic approval needs a minimum existing loan/credit balance, and yours is currently below that",
   HAS_OVERDUE: "there's an overdue amount on one of your existing accounts, which blocks automatic approval",
   LOW_INCOME: "automatic approval needs a minimum monthly income for your employment type, and yours is currently below that",
+  NOT_SALARIED: "automatic approval through this form is currently only available for salaried applicants",
   PROVIDER_ERROR: "we couldn't verify your details with the credit bureau",
 };
 

@@ -133,21 +133,6 @@ export async function POST(request: Request) {
         whatsappText: junkWhatsAppText(first, reason),
       });
 
-    // A repeat visit with the same number and employment answer: reuse the last bureau-based
-    // verdict instead of billing CRIF again. A changed employment answer always falls through to
-    // a fresh pull. The income gate is free, so it is never cached — only an actual bureau call is.
-    const cached = getCachedQualification(phoneDigits, employmentType);
-    if (cached) {
-      if (cached.outcome === "qualified") {
-        if (cached.completed) {
-          // Already a real lead in the system — show the thank-you screen again, not a duplicate save.
-          return NextResponse.json({ success: true, qualified: true, alreadySubmitted: true });
-        }
-        return saveQualifiedLead(cached.cibilScore!, cached.totalOutstanding!, cached.overdueAmount!);
-      }
-      if (cached.reason) return junkResponse(cached.reason);
-    }
-
     if (!incomeQualifies(employmentType, income)) {
       try {
         await saveWebsiteLead({
@@ -166,6 +151,43 @@ export async function POST(request: Request) {
         console.error("Backend junk-lead save error:", dbError);
       }
       return junkResponse("LOW_INCOME");
+    }
+
+    // Automatic apply (the CRIF bureau pull below) is salaried-only: a self-employed applicant
+    // is routed straight to Junk for manual review, with no bureau call made (and none billed).
+    if (employmentType === "SELF_EMPLOYED") {
+      try {
+        await saveWebsiteLead({
+          name,
+          phone: phoneDigits,
+          requirement: String(requirement).trim().slice(0, 100),
+          netSalary: Math.round(income),
+          city: clip(city, 80),
+          extra,
+          attribution: safeAttribution,
+          source: "Amortas Contact Form",
+          qualification: "junk",
+          qualificationReason: "NOT_SALARIED",
+        });
+      } catch (dbError) {
+        console.error("Backend junk-lead save error:", dbError);
+      }
+      return junkResponse("NOT_SALARIED");
+    }
+
+    // A repeat visit with the same number and employment answer: reuse the last bureau-based
+    // verdict instead of billing CRIF again. A changed employment answer always falls through to
+    // a fresh pull. The income gate is free, so it is never cached — only an actual bureau call is.
+    const cached = getCachedQualification(phoneDigits, employmentType);
+    if (cached) {
+      if (cached.outcome === "qualified") {
+        if (cached.completed) {
+          // Already a real lead in the system — show the thank-you screen again, not a duplicate save.
+          return NextResponse.json({ success: true, qualified: true, alreadySubmitted: true });
+        }
+        return saveQualifiedLead(cached.cibilScore!, cached.totalOutstanding!, cached.overdueAmount!);
+      }
+      if (cached.reason) return junkResponse(cached.reason);
     }
 
     // Auto-CRIF lead gating: name + mobile only. A provider failure (not a clean "no report")
