@@ -2,19 +2,19 @@ import { REQUIREMENTS, requirementForPath, resolveRequirement, needFromSearch, c
 
 describe("requirementForPath", () => {
   it.each([
-    ["/personal-loan", "Personal Loan"],
-    ["/personal-loan/", "Personal Loan"],
+    ["/personal-loan", "Personal Loan / Flexi-Loan"],
+    ["/personal-loan/", "Personal Loan / Flexi-Loan"],
     ["/personal-loan-overdraft", "Overdraft / OD"],
     ["/personal-loan-emi-calculator", "Reduce my EMI"],
-    ["/personal-loan-in-mumbai", "Personal Loan"],
-    ["/quick-loan-in-pune", "Personal Loan"],
+    ["/personal-loan-in-mumbai", "Personal Loan / Flexi-Loan"],
+    ["/quick-loan-in-pune", "Personal Loan / Flexi-Loan"],
     ["/personal-loan-overdraft-in-delhi", "Overdraft / OD"],
     ["/debt-consolidation", "Consolidate Multiple Loans"],
     ["/debt-consolidation-in-surat", "Consolidate Multiple Loans"],
     ["/calculators/debt-consolidation-calculator", "Consolidate Multiple Loans"],
     ["/loan-balance-transfer", "Loan Balance Transfer"],
-    ["/credit-card-debt", "Credit Card Loan"],
-    ["/app-loan", "App Loans"],
+    ["/credit-card-debt", "Credit Card / App Loans"],
+    ["/app-loan", "Credit Card / App Loans"],
     ["/free-cibil-score", "Free Credit Score / Report"],
     ["/eligibility", "Check My Eligibility"],
   ])("%s -> %s", (path, expected) => {

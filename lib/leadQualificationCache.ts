@@ -3,7 +3,7 @@ import type { JunkReason } from "@/lib/crifLead";
 /**
  * Remembers each phone number's last CRIF-gate outcome for a day, so a visitor who re-opens the
  * form (or just double-submits) doesn't trigger a second billed CRIF pull, and so a qualified
- * visitor who already finished step 2 isn't asked to do it again or saved as a duplicate lead.
+ * visitor who already submitted isn't saved as a duplicate lead.
  *
  * Best-effort, in-memory, per server instance — same tradeoff the WhatsApp roster cache in
  * app/whatsapp-chat/route.ts makes. A cold start or a different instance just means one more
@@ -18,7 +18,7 @@ export type CachedQualification = {
   totalOutstanding?: number;
   overdueAmount?: number;
   employmentType: "SALARIED" | "SELF_EMPLOYED";
-  /** True once step 2 has actually saved this qualified visitor as a lead. */
+  /** True once this qualified visitor has actually been saved as a lead. */
   completed: boolean;
   expiresAt: number;
 };

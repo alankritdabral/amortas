@@ -2,9 +2,8 @@
 export const REQUIREMENTS = [
   "Reduce my EMI",
   "Consolidate Multiple Loans",
-  "Personal Loan",
-  "Credit Card Loan",
-  "App Loans",
+  "Personal Loan / Flexi-Loan",
+  "Credit Card / App Loans",
   "Loan Balance Transfer",
   "Overdraft / OD",
   "Check My Eligibility",
@@ -14,21 +13,31 @@ export const REQUIREMENTS = [
 
 export type Requirement = (typeof REQUIREMENTS)[number];
 
+/** The 5 options shown as click-cards on the contact form's quick wizard — a subset of
+ *  REQUIREMENTS, with its own display label for the eligibility-check card. */
+export const QUICK_REQUIREMENTS: readonly { value: Requirement; label: string }[] = [
+  { value: "Personal Loan / Flexi-Loan", label: "Personal Loan / Flexi-Loan" },
+  { value: "Reduce my EMI", label: "Reduce my EMI" },
+  { value: "Consolidate Multiple Loans", label: "Consolidate Multiple Loans" },
+  { value: "Credit Card / App Loans", label: "Credit Card / App Loans" },
+  { value: "Check My Eligibility", label: "Check Eligibility for Loans" },
+];
+
 /** Longest / most specific prefix first. A path matches when it equals the prefix or starts with it followed by "/" or "-". */
 const PATH_DEFAULTS: [string, Requirement][] = [
   ["/personal-loan-overdraft", "Overdraft / OD"],
   ["/personal-loan-emi-calculator", "Reduce my EMI"],
   ["/personal-loan-overdraft-in-", "Overdraft / OD"],
-  ["/personal-loan-in-", "Personal Loan"],
-  ["/quick-loan-in-", "Personal Loan"],
+  ["/personal-loan-in-", "Personal Loan / Flexi-Loan"],
+  ["/quick-loan-in-", "Personal Loan / Flexi-Loan"],
   ["/debt-consolidation-in-", "Consolidate Multiple Loans"],
   ["/calculators/debt-consolidation-calculator", "Consolidate Multiple Loans"],
   ["/emi-savings-calculator", "Reduce my EMI"],
   ["/high-interest-loan", "Reduce my EMI"],
-  ["/personal-loan", "Personal Loan"],
+  ["/personal-loan", "Personal Loan / Flexi-Loan"],
   ["/debt-consolidation", "Consolidate Multiple Loans"],
-  ["/credit-card-debt", "Credit Card Loan"],
-  ["/app-loan", "App Loans"],
+  ["/credit-card-debt", "Credit Card / App Loans"],
+  ["/app-loan", "Credit Card / App Loans"],
   ["/loan-balance-transfer", "Loan Balance Transfer"],
   ["/eligibility", "Check My Eligibility"],
   ["/free-cibil-score", "Free Credit Score / Report"],
@@ -52,12 +61,13 @@ const ALIASES: Record<string, Requirement> = {
   reduceemi: "Reduce my EMI",
   debtconsolidation: "Consolidate Multiple Loans",
   consolidation: "Consolidate Multiple Loans",
-  personalloan: "Personal Loan",
-  quickloan: "Personal Loan",
-  creditcard: "Credit Card Loan",
-  creditcarddebt: "Credit Card Loan",
-  apploan: "App Loans",
-  apploans: "App Loans",
+  personalloan: "Personal Loan / Flexi-Loan",
+  quickloan: "Personal Loan / Flexi-Loan",
+  flexiloan: "Personal Loan / Flexi-Loan",
+  creditcard: "Credit Card / App Loans",
+  creditcarddebt: "Credit Card / App Loans",
+  apploan: "Credit Card / App Loans",
+  apploans: "Credit Card / App Loans",
   balancetransfer: "Loan Balance Transfer",
   overdraft: "Overdraft / OD",
   od: "Overdraft / OD",

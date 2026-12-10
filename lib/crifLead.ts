@@ -9,7 +9,20 @@ import { backendRequest } from "@/lib/backendApi";
 export const MIN_CIBIL_SCORE = 670;
 export const MIN_TOTAL_OUTSTANDING = 100000;
 
-export type JunkReason = "NO_REPORT" | "LOW_SCORE" | "LOW_OUTSTANDING" | "HAS_OVERDUE" | "NOT_SALARIED" | "PROVIDER_ERROR";
+/** Pre-bureau income gate (free — no bureau pull yet): below this, a visitor is routed straight
+ *  to Junk without spending a billed CRIF pull on them. */
+export const MIN_MONTHLY_INCOME: Record<"SALARIED" | "SELF_EMPLOYED", number> = {
+  SALARIED: 45000,
+  SELF_EMPLOYED: 60000,
+};
+
+export type JunkReason = "NO_REPORT" | "LOW_SCORE" | "LOW_OUTSTANDING" | "HAS_OVERDUE" | "LOW_INCOME" | "PROVIDER_ERROR";
+
+/** True when the stated monthly income clears the bar for this employment type — the gate
+ *  checked before a bureau pull is ever made. */
+export function incomeQualifies(employmentType: "SALARIED" | "SELF_EMPLOYED", monthlyIncome: number): boolean {
+  return monthlyIncome >= MIN_MONTHLY_INCOME[employmentType];
+}
 
 export type RuleBasedQualification =
   | { outcome: "qualified"; cibilScore: number; totalOutstanding: number; overdueAmount: number }
@@ -61,12 +74,11 @@ export function classifyQualification(opts: {
   overdueAmount: number;
   employmentType: "SALARIED" | "SELF_EMPLOYED";
 }): RuleBasedQualification {
-  const { hasReport, score, totalOutstanding, overdueAmount, employmentType } = opts;
+  const { hasReport, score, totalOutstanding, overdueAmount } = opts;
   if (!hasReport) return { outcome: "junk", reason: "NO_REPORT" };
   if (score <= MIN_CIBIL_SCORE) return { outcome: "junk", reason: "LOW_SCORE", cibilScore: score, totalOutstanding, overdueAmount };
   if (totalOutstanding <= MIN_TOTAL_OUTSTANDING) return { outcome: "junk", reason: "LOW_OUTSTANDING", cibilScore: score, totalOutstanding, overdueAmount };
   if (overdueAmount > 0) return { outcome: "junk", reason: "HAS_OVERDUE", cibilScore: score, totalOutstanding, overdueAmount };
-  if (employmentType !== "SALARIED") return { outcome: "junk", reason: "NOT_SALARIED", cibilScore: score, totalOutstanding, overdueAmount };
   return { outcome: "qualified", cibilScore: score, totalOutstanding, overdueAmount };
 }
 
