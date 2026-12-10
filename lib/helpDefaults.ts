@@ -16,9 +16,9 @@ export type Requirement = (typeof REQUIREMENTS)[number];
 /** The 5 options shown as click-cards on the contact form's quick wizard — a subset of
  *  REQUIREMENTS, with its own display label for the eligibility-check card. */
 export const QUICK_REQUIREMENTS: readonly { value: Requirement; label: string }[] = [
-  { value: "Personal Loan / Flexi-Loan", label: "Personal Loan / Flexi-Loan" },
-  { value: "Reduce my EMI", label: "Reduce my EMI" },
   { value: "Consolidate Multiple Loans", label: "Consolidate Multiple Loans" },
+  { value: "Reduce my EMI", label: "Reduce my EMI" },
+  { value: "Personal Loan / Flexi-Loan", label: "Personal Loan / Flexi-Loan" },
   { value: "Credit Card / App Loans", label: "Credit Card / App Loans" },
   { value: "Check My Eligibility", label: "Check Eligibility for Loans" },
 ];
