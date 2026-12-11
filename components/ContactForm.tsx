@@ -32,6 +32,7 @@ import { WhatsAppChatLink } from "@/components/WhatsAppChatLink";
 import { NOTICE_VERSION } from "@/lib/consent";
 import { track, setJourneyStage } from "@/lib/analytics/track";
 import { getAttribution } from "@/lib/analytics/attribution";
+import { getSessionActivity } from "@/lib/analytics/sessionActivity";
 import { getGaIds } from "@/lib/analytics/ids";
 import { GA_ID } from "@/lib/analytics/gaId";
 import { setClarityTag } from "@/lib/analytics/clarityTags";
@@ -310,6 +311,7 @@ export function ContactForm({ variant = "home", location = "contact_form", defau
             noticeVersion: NOTICE_VERSION,
           },
           attribution,
+          sessionActivity: getSessionActivity(),
           ga,
           meta: {
             consent: metaConsent,

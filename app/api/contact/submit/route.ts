@@ -7,6 +7,29 @@ import { sanitizeAttribution } from "@/lib/analytics/sanitizeAttribution";
 import { writeLeadAnalytics } from "@/lib/analytics/leadAnalytics";
 import { sendMetaLead } from "@/lib/meta/capi";
 
+/** Caps the client-submitted session-activity log before it's stored: never trust its size or string lengths. */
+function clipSessionActivity(value: unknown): unknown {
+  if (!value || typeof value !== "object") return undefined;
+  const v = value as Record<string, unknown>;
+  const pages = Array.isArray(v.pages) ? v.pages.slice(-40) : [];
+  const clicks = Array.isArray(v.clicks) ? v.clicks.slice(-60) : [];
+  return {
+    entryPath: typeof v.entryPath === "string" ? v.entryPath.slice(0, 200) : undefined,
+    referrer: typeof v.referrer === "string" ? v.referrer.slice(0, 200) : undefined,
+    pages: pages.map((p: any) => ({
+      path: typeof p?.path === "string" ? p.path.slice(0, 200) : "",
+      enteredAt: Number(p?.enteredAt) || 0,
+      leftAt: Number(p?.leftAt) || 0,
+      maxScrollPct: Number(p?.maxScrollPct) || 0,
+    })),
+    clicks: clicks.map((c: any) => ({
+      path: typeof c?.path === "string" ? c.path.slice(0, 200) : "",
+      label: typeof c?.label === "string" ? c.label.slice(0, 60) : "",
+      at: Number(c?.at) || 0,
+    })),
+  };
+}
+
 /**
  * The contact form's single submit: the quick wizard (employment type, monthly income, what the
  * visitor needs, name, mobile, consent) all answered before this fires. Runs the income gate
@@ -32,6 +55,7 @@ export async function POST(request: Request) {
       formLocation,
       attempt,
       meta,
+      sessionActivity,
     } = body;
     const clip = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : undefined);
 
@@ -66,8 +90,10 @@ export async function POST(request: Request) {
     const last = String(lastName).trim();
     const name = `${first} ${last}`.trim();
     const safeAttribution = sanitizeAttribution(attribution);
+    const clippedSessionActivity = clipSessionActivity(sessionActivity);
     const extra = {
       employmentType,
+      ...(clippedSessionActivity ? { sessionActivity: clippedSessionActivity } : {}),
       pagePath: clip(pagePath, 200),
       formLocation: clip(formLocation, 20),
     };
