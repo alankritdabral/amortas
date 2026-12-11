@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, Check, CheckCircle2, Plus, Trash2, User, Phone, Mail, MapPin, Briefcase, Building2, Shield, CreditCard, Loader2, AlertCircle, ChevronDown, ChevronUp, Download, RotateCw, X, KeyRound } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -37,7 +38,7 @@ import { logSystemEvent } from "@/lib/logger";
 import { clearReportSession, loadReportSession, saveReportSession } from "@/lib/reportSession";
 
 export function EligibilityForm() {
-
+  const pathname = usePathname();
 
 
   const [step, setStep] = useState(1);
@@ -583,6 +584,7 @@ export function EligibilityForm() {
             name: `${formData.firstName} ${formData.lastName}`.trim(),
             mobile: formData.mobile,
             reason: "PROVIDER_ERROR",
+            pagePath: pathname,
             consent: {
               bureauFetch: formData.consent,
               contact: formData.consentContact,
@@ -681,6 +683,7 @@ export function EligibilityForm() {
                 email: extractedEmail || null,
                 pdf_link: data.data?.web_token_url || data.data?.credit_report_link || null,
                 raw_api_data: data.data, // The full response, to rebuild the report view later
+                pagePath: pathname,
                 consent,
                 attribution,
                 ...(fallbackData && { fallbackData }),
@@ -700,6 +703,7 @@ export function EligibilityForm() {
                 overdueAmount: qualification.overdueAmount,
                 bureau: usedBureau,
                 raw_api_data: data.data, // The full response, so staff can still open the report for this lead
+                pagePath: pathname,
                 consent,
                 attribution,
               }),

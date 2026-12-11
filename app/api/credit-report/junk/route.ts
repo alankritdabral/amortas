@@ -12,7 +12,7 @@ import { saveAutoGateReport, type JunkReason } from "@/lib/crifLead";
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { name, mobile, reason, cibilScore, totalOutstanding, overdueAmount, bureau, raw_api_data, consent, attribution } = body;
+    const { name, mobile, reason, cibilScore, totalOutstanding, overdueAmount, bureau, raw_api_data, consent, attribution, pagePath } = body;
 
     if (!mobile || !reason) {
       return NextResponse.json({ success: false, error: "mobile and reason are required" }, { status: 400 });
@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
       totalOutstanding: typeof totalOutstanding === "number" ? totalOutstanding : undefined,
       overdueAmount: typeof overdueAmount === "number" ? overdueAmount : undefined,
       bureau: bureau ? String(bureau) : undefined,
+      extra: typeof pagePath === "string" && pagePath.trim() ? { pagePath: pagePath.trim().slice(0, 200) } : undefined,
       consent: consent ? { ...consent, recordedAt: new Date().toISOString() } : undefined,
       attribution: sanitizeAttribution(attribution),
     });

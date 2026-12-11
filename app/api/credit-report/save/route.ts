@@ -15,7 +15,7 @@ function compact<T extends Record<string, unknown>>(value: T): Partial<T> {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { name, mobile, pan, gender, dob, bureau, credit_score, email, pdf_link, raw_api_data, fallbackData, consent, attribution } = body;
+    const { name, mobile, pan, gender, dob, bureau, credit_score, email, pdf_link, raw_api_data, fallbackData, consent, attribution, pagePath } = body;
 
     if (!mobile || !bureau) {
       return NextResponse.json({ success: false, error: "mobile and bureau are required" }, { status: 400 });
@@ -39,6 +39,7 @@ export async function POST(req: NextRequest) {
         pdfLink: pdf_link,
         creditScore: credit_score,
         fallbackData,
+        pagePath: typeof pagePath === "string" ? pagePath.trim().slice(0, 200) : undefined,
         consent: consent ? { ...consent, recordedAt: new Date().toISOString() } : undefined,
         attribution,
         // Same labels the website's reports have always carried in the staff dashboard.
