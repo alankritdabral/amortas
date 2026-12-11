@@ -7,6 +7,29 @@ function compact<T extends Record<string, unknown>>(value: T): Partial<T> {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null && v !== undefined && v !== "")) as Partial<T>;
 }
 
+/** Caps the client-submitted session-activity log before it's stored: never trust its size or string lengths. */
+function clipSessionActivity(value: unknown): unknown {
+  if (!value || typeof value !== "object") return undefined;
+  const v = value as Record<string, unknown>;
+  const pages = Array.isArray(v.pages) ? v.pages.slice(-40) : [];
+  const clicks = Array.isArray(v.clicks) ? v.clicks.slice(-60) : [];
+  return {
+    entryPath: typeof v.entryPath === "string" ? v.entryPath.slice(0, 200) : undefined,
+    referrer: typeof v.referrer === "string" ? v.referrer.slice(0, 200) : undefined,
+    pages: pages.map((p: any) => ({
+      path: typeof p?.path === "string" ? p.path.slice(0, 200) : "",
+      enteredAt: Number(p?.enteredAt) || 0,
+      leftAt: Number(p?.leftAt) || 0,
+      maxScrollPct: Number(p?.maxScrollPct) || 0,
+    })),
+    clicks: clicks.map((c: any) => ({
+      path: typeof c?.path === "string" ? c.path.slice(0, 200) : "",
+      label: typeof c?.label === "string" ? c.label.slice(0, 60) : "",
+      at: Number(c?.at) || 0,
+    })),
+  };
+}
+
 /**
  * Saves a bureau pull made on the website. The backend parses it into RDS, archives it to S3
  * and records it (with the customer's consent and marketing attribution) for the staff dashboard.
@@ -15,7 +38,7 @@ function compact<T extends Record<string, unknown>>(value: T): Partial<T> {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { name, mobile, pan, gender, dob, bureau, credit_score, email, pdf_link, raw_api_data, fallbackData, consent, attribution, pagePath } = body;
+    const { name, mobile, pan, gender, dob, bureau, credit_score, email, pdf_link, raw_api_data, fallbackData, consent, attribution, pagePath, sessionActivity } = body;
 
     if (!mobile || !bureau) {
       return NextResponse.json({ success: false, error: "mobile and bureau are required" }, { status: 400 });
@@ -42,6 +65,7 @@ export async function POST(req: NextRequest) {
         pagePath: typeof pagePath === "string" ? pagePath.trim().slice(0, 200) : undefined,
         consent: consent ? { ...consent, recordedAt: new Date().toISOString() } : undefined,
         attribution,
+        sessionActivity: clipSessionActivity(sessionActivity),
         // Same labels the website's reports have always carried in the staff dashboard.
         branch: "customer",
         source: "website",

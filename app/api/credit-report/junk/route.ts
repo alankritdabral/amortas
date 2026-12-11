@@ -4,6 +4,29 @@ import { OTP_PROOF_COOKIE, otpProofMatches } from "@/lib/otpProof";
 import { sanitizeAttribution } from "@/lib/analytics/sanitizeAttribution";
 import { saveAutoGateReport, type JunkReason } from "@/lib/crifLead";
 
+/** Caps the client-submitted session-activity log before it's stored: never trust its size or string lengths. */
+function clipSessionActivity(value: unknown): unknown {
+  if (!value || typeof value !== "object") return undefined;
+  const v = value as Record<string, unknown>;
+  const pages = Array.isArray(v.pages) ? v.pages.slice(-40) : [];
+  const clicks = Array.isArray(v.clicks) ? v.clicks.slice(-60) : [];
+  return {
+    entryPath: typeof v.entryPath === "string" ? v.entryPath.slice(0, 200) : undefined,
+    referrer: typeof v.referrer === "string" ? v.referrer.slice(0, 200) : undefined,
+    pages: pages.map((p: any) => ({
+      path: typeof p?.path === "string" ? p.path.slice(0, 200) : "",
+      enteredAt: Number(p?.enteredAt) || 0,
+      leftAt: Number(p?.leftAt) || 0,
+      maxScrollPct: Number(p?.maxScrollPct) || 0,
+    })),
+    clicks: clicks.map((c: any) => ({
+      path: typeof c?.path === "string" ? c.path.slice(0, 200) : "",
+      label: typeof c?.label === "string" ? c.label.slice(0, 60) : "",
+      at: Number(c?.at) || 0,
+    })),
+  };
+}
+
 /**
  * Saves a non-qualifying EligibilityForm pull as a Junk lead (same bucket the auto-CRIF contact
  * form uses) instead of a full credit-report record — the visitor still sees their report, but
@@ -12,7 +35,7 @@ import { saveAutoGateReport, type JunkReason } from "@/lib/crifLead";
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { name, mobile, reason, cibilScore, totalOutstanding, overdueAmount, bureau, raw_api_data, consent, attribution, pagePath } = body;
+    const { name, mobile, reason, cibilScore, totalOutstanding, overdueAmount, bureau, raw_api_data, consent, attribution, pagePath, sessionActivity } = body;
 
     if (!mobile || !reason) {
       return NextResponse.json({ success: false, error: "mobile and reason are required" }, { status: 400 });
@@ -28,6 +51,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, skipped: true });
     }
 
+    const extra: Record<string, unknown> = {};
+    if (typeof pagePath === "string" && pagePath.trim()) extra.pagePath = pagePath.trim().slice(0, 200);
+    if (sessionActivity) extra.sessionActivity = clipSessionActivity(sessionActivity);
+
     const id = await saveWebsiteLead({
       name: String(name || "").trim() || "Website Customer",
       phone: String(mobile),
@@ -38,7 +65,7 @@ export async function POST(req: NextRequest) {
       totalOutstanding: typeof totalOutstanding === "number" ? totalOutstanding : undefined,
       overdueAmount: typeof overdueAmount === "number" ? overdueAmount : undefined,
       bureau: bureau ? String(bureau) : undefined,
-      extra: typeof pagePath === "string" && pagePath.trim() ? { pagePath: pagePath.trim().slice(0, 200) } : undefined,
+      extra: Object.keys(extra).length ? extra : undefined,
       consent: consent ? { ...consent, recordedAt: new Date().toISOString() } : undefined,
       attribution: sanitizeAttribution(attribution),
     });

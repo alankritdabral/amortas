@@ -9,6 +9,7 @@
 import { captureAttribution } from "@/lib/analytics/attribution";
 import { contentGroupFor } from "@/lib/analytics/contentGroup";
 import { setClarityTag } from "@/lib/analytics/clarityTags";
+import { initSessionActivity, recordPageView } from "@/lib/analytics/sessionActivity";
 
 declare global {
   interface Window {
@@ -17,6 +18,7 @@ declare global {
 }
 
 captureAttribution();
+initSessionActivity();
 
 // The gtag-consent-init script (app/layout.tsx) runs `beforeInteractive`, so
 // `window.gtag` already exists by the time this file runs. This sets the
@@ -44,6 +46,7 @@ export function onRouterTransitionStart(url: string) {
     const group = contentGroupFor(pathname);
     window.gtag?.("set", { content_group: group });
     setClarityTag("content_group", group);
+    recordPageView(pathname);
   } catch {
     // A malformed url should never break navigation.
   }

@@ -14,6 +14,7 @@ import { track, setJourneyStage } from "@/lib/analytics/track";
 import { bandDuration } from "@/lib/analytics/events";
 import type { Bureau } from "@/lib/analytics/events";
 import { getAttribution } from "@/lib/analytics/attribution";
+import { getSessionActivity } from "@/lib/analytics/sessionActivity";
 import { getGaIds } from "@/lib/analytics/ids";
 import { GA_ID } from "@/lib/analytics/gaId";
 import { setClarityTag } from "@/lib/analytics/clarityTags";
@@ -592,6 +593,7 @@ export function EligibilityForm() {
               noticeVersion: NOTICE_VERSION,
             },
             attribution: getAttribution(),
+            sessionActivity: getSessionActivity(),
           }),
         }).catch((e) => console.warn("[credit-report/junk] provider-error save failed", e));
 
@@ -657,6 +659,7 @@ export function EligibilityForm() {
             noticeVersion: NOTICE_VERSION,
           };
           const attribution = getAttribution();
+          const sessionActivity = getSessionActivity();
 
           // Everyone sees their own report either way; only a qualifying report becomes a
           // staff-visible lead (same four CRIF-gate rules the contact form uses). Everyone else
@@ -686,6 +689,7 @@ export function EligibilityForm() {
                 pagePath: pathname,
                 consent,
                 attribution,
+                sessionActivity,
                 ...(fallbackData && { fallbackData }),
               }),
             });
@@ -706,6 +710,7 @@ export function EligibilityForm() {
                 pagePath: pathname,
                 consent,
                 attribution,
+                sessionActivity,
               }),
             });
             if (!junkRes.ok) console.error("Junk lead was not saved (HTTP " + junkRes.status + ")");
